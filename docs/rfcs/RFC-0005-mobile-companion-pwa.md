@@ -65,8 +65,9 @@ No database or backend API changes required (reuses `/api/v1/trips/:id/*` endpoi
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T20 | [#20](https://github.com/Vlad2000Andrei/trip-planner/issues/20) | Frontend / Mobile | P1 | Build responsive mobile shell (4-tab bottom nav), `Today` view & external Google/Apple Maps deep-links |
-| T21 | [#21](https://github.com/Vlad2000Andrei/trip-planner/issues/21) | Frontend / Mobile | P1 | Implement browser GPS `Near Me` map radar & live distance sorting on Shortlists/Bookings |
-| T22 | [#22](https://github.com/Vlad2000Andrei/trip-planner/issues/22) | Frontend / Mobile | P2 | Add PWA Web App Manifest, app icons & mobile viewport polish |
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T20 | [#20](https://github.com/Vlad2000Andrei/trip-planner/issues/20) | Frontend / Mobile | P1 | ~480 | Maps deep-link utils, responsive `MobileNav` & Mobile `Today` view |
+| T34 | [#34](https://github.com/Vlad2000Andrei/trip-planner/issues/34) | Frontend / Mobile | P1 | ~350 | Mobile `Bookings` quick-lookup view & mobile navigation integration tests |
+| T21 | [#21](https://github.com/Vlad2000Andrei/trip-planner/issues/21) | Frontend / Mobile | P1 | ~540 | Browser GPS `Near Me` map radar & live distance sorting on Shortlists |
+| T22 | [#22](https://github.com/Vlad2000Andrei/trip-planner/issues/22) | Frontend / Mobile | P2 | ~260 | PWA Web App Manifest, app icons & mobile viewport polish |

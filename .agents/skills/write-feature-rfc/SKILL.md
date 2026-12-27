@@ -32,7 +32,7 @@ Confirm the target `docs/requirements/FR-XX-*.md` already exists and is accepted
    - Error Handling & Edge Cases
    - Alternatives Considered & Trade-offs table
    - **TDD Test Plan (Write First):** Separate Unit, Component, and Integration test lists
-   - **Ticket Breakdown table:** Right-sized vertical/layered tickets (`T#`, `TBD` issue link, Area, Priority, Summary)
+   - **Ticket Breakdown table:** Right-sized tickets (`T#`, `TBD` issue link, Area, Priority, `Est. LOC`, Summary). **Every ticket must fit inside a single small PR (≤ 700 LOC target, < 1,000 LOC hard cap, including TDD tests and excluding lockfiles)** — split combined backend service+routes or multi-panel UI slices before finalizing the RFC.
 5. **Cross-link docs:** Update the `Linked RFC` field in `FR-XX` and the table in `docs/01-vision-and-requirements.md`. Add a new ADR in `docs/03-architecture-and-stack.md` if an architectural decision changed.
 
 ## Verification & Handoff

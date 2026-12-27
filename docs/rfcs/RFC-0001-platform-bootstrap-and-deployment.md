@@ -88,10 +88,10 @@ Before implementing trip features, we need a clean, testable, single-container s
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T1 | [#1](https://github.com/Vlad2000Andrei/trip-planner/issues/1) | Backend / Testing | P0 | Scaffold Rust Axum server, config, error envelope, OpenAPI & `/api/v1/health` |
-| T2 | [#2](https://github.com/Vlad2000Andrei/trip-planner/issues/2) | DB / Backend / Testing | P0 | Create `0001_initial_schema.sql`, SQLite WAL/FK pool & DB test harness |
-| T3 | [#3](https://github.com/Vlad2000Andrei/trip-planner/issues/3) | Frontend / Testing | P0 | Scaffold React + TS + Vite + Tailwind + Vitest/RTL test harness |
-| T4 | [#4](https://github.com/Vlad2000Andrei/trip-planner/issues/4) | Frontend | P0 | Implement MapLibre GL JS base map component with OpenFreeMap tiles |
-| T5 | [#5](https://github.com/Vlad2000Andrei/trip-planner/issues/5) | Infra | P0 | Multi-stage ARM64 Dockerfile, docker-compose, Pi `deploy/run.sh` & Tailscale smoke deploy |
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T2 | [#2](https://github.com/Vlad2000Andrei/trip-planner/issues/2) | DB / Backend / Testing | P0 | ~500 | Create `0001_initial_schema.sql`, SQLite WAL/FK pool & DB test harness |
+| T1 | [#1](https://github.com/Vlad2000Andrei/trip-planner/issues/1) | Backend / Testing | P0 | ~520 | Scaffold Rust Axum server, config, error envelope, OpenAPI & `/api/v1/health` (deps: `#2`) |
+| T3 | [#3](https://github.com/Vlad2000Andrei/trip-planner/issues/3) | Frontend / Testing | P0 | ~480 | Scaffold React + TS + Vite + Tailwind + Vitest/RTL test harness |
+| T4 | [#4](https://github.com/Vlad2000Andrei/trip-planner/issues/4) | Frontend | P0 | ~300 | Implement MapLibre GL JS base map component with OpenFreeMap tiles |
+| T5 | [#5](https://github.com/Vlad2000Andrei/trip-planner/issues/5) | Infra | P0 | ~220 | Multi-stage ARM64 Dockerfile, docker-compose, Pi `deploy/run.sh` & Tailscale smoke deploy |

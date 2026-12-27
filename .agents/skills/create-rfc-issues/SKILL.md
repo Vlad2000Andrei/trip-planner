@@ -25,10 +25,10 @@ Confirm the target `docs/rfcs/RFC-XXXX-*.md` exists with both a **TDD Test Plan*
 
 1. **Verify milestones & labels:** Check `gh api repos/Vlad2000Andrei/trip-planner/milestones` and `gh label list -R Vlad2000Andrei/trip-planner`. Create any missing milestone or label before creating issues.
 2. **Prevent duplicates:** Query `gh issue list -R Vlad2000Andrei/trip-planner --state all --limit 200 --json number,title` and skip titles that already exist.
-3. **Create issues in dependency order:** Create prerequisite tickets first so `Depends on #N` links resolve to real GitHub issue numbers.
+3. **Validate PR size budget & create in dependency order:** Confirm every ticket is estimated **≤ 700 LOC target (< 1,000 LOC hard cap, excl. lockfiles)** — if oversized, split in the RFC first. Create prerequisite tickets first so `Depends on #N` links resolve to real GitHub issue numbers.
 4. **Windows/PowerShell safety rule:** Write each issue body to a temporary markdown file **outside the repository** (e.g., scratch directory) and invoke `gh issue create -R Vlad2000Andrei/trip-planner --body-file <path> ...`. Never inline multi-line markdown with backticks/quotes directly on PowerShell CLI.
 5. **Mandatory issue body structure:**
-   - **Traceability:** Functional Requirements path, RFC path, Ticket Key, and `Depends on` issue numbers
+   - **Traceability:** Functional Requirements path, RFC path, PR Size Budget (target ≤ 700 LOC, cap < 1,000 LOC, est. LOC), and `Depends on` issue numbers
    - **Scope:** Files/modules/endpoints/components covered
    - **Acceptance Criteria:** Concrete `- [ ]` checkboxes
    - **TDD Test Plan (Write Failing Tests First):** Unit, Component, and Integration test checklists
