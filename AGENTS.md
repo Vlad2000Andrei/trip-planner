@@ -8,7 +8,7 @@ Before modifying architecture, database schemas, API routes, or major UI views, 
 
 1. [`docs/01-vision-and-requirements.md`](docs/01-vision-and-requirements.md) — Goals, core user workflows, functional/non-functional requirements (`FR-1`–`FR-6`), and v1 vs. v2 scope.
 2. [`docs/02-interfaces-and-ux.md`](docs/02-interfaces-and-ux.md) — Intended views, layout sketches, map behaviors, and mobile companion flows.
-3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-009`).
+3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-010`).
 4. [`docs/04-data-model-and-api.md`](docs/04-data-model-and-api.md) — SQLite schema, migration policy, domain linking invariants, and `/api/v1` REST contract.
 5. [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) — Current project status, milestone checklists, GitHub issue links, and confirmed setup decisions.
 6. [`docs/requirements/`](docs/requirements/) — Detailed Functional Requirements specs (`FR-00`–`FR-05`) written before RFCs.
@@ -32,7 +32,7 @@ Do not leave docs stale after shipping code.
 
 We never jump straight into coding. Every feature or significant change flows through four disciplined stages:
 
-`Feature Idea → FR-XX → RFC-XXXX → Right-Sized GitHub Issues (#N) → Feature Branch + TDD → Small PR (≤ 700 LOC) & Review → Merge to main`
+`Feature Idea → FR-XX → RFC-XXXX → Right-Sized Issues (#N) → Feature Branch + Plan → Heterogeneous Plan Review → TDD & Thorough Testing → Small PR (≤ 700 LOC) → Fresh Heterogeneous Code Review → Final Test & Merge to main`
 
 1. **Functional Requirements (`docs/requirements/FR-XX-*.md`):**  
    Start from [`docs/requirements/TEMPLATE.md`](docs/requirements/TEMPLATE.md). Define user stories, exact behavioral requirements (`FR-XX.1`, …), validation/edge cases, non-goals, and concrete acceptance criteria **before** designing the implementation.
@@ -40,11 +40,16 @@ We never jump straight into coding. Every feature or significant change flows th
    Start from [`docs/rfcs/TEMPLATE.md`](docs/rfcs/TEMPLATE.md). Translate accepted FRs into data model/migration changes, backend modules & API contracts, frontend components/state, trade-offs, a **TDD Test Plan** (unit / component / integration), and a right-sized **Ticket Breakdown** where every ticket fits comfortably inside a small PR.
 3. **GitHub Issues (Jira-Style Tracking on `Vlad2000Andrei/trip-planner`):**  
    Create milestone-assigned, labeled GitHub Issues from the RFC's Ticket Breakdown (type, area, priority labels). Every ticket must link back to its FR & RFC, list dependencies (`Depends on #X`), state its PR size budget, and carry Acceptance Criteria + TDD Test Plan checklists. Back-link issue numbers (`#N`) into the RFC and `docs/05-roadmap-and-status.md`.
-4. **Feature Branch, TDD & Small Pull Request:**  
-   Pick up one GitHub Issue at a time on a dedicated branch, implement strictly test-first, and open a small Pull Request into `main` for review before merging.
+4. **Feature Branch, Peer-Reviewed Plan, TDD & Small PR Merge:**  
+   Pick up one GitHub Issue at a time on a dedicated branch, plan carefully, pass **Heterogeneous Plan Review**, implement strictly test-first with thorough testing, open a small PR, pass a **fresh Heterogeneous Code Review**, re-test, and merge into `main`.
+
+### Autonomous Agent Development & Heterogeneous Peer Review
+- **Plan Review (Gate 1):** Before writing code, spawn a heterogeneous reviewer agent (a different provider/model family via `bb thread spawn`) to review the plan. Iterate back-and-forth until both agents agree (`APPROVED`).
+- **Fresh Code Review (Gate 2):** After TDD implementation, thorough testing, and opening the small PR, spawn a **brand-new** heterogeneous reviewer agent (never reuse the Plan Review thread) to review the diff, tests, and docs. Fix every valid finding (regression tests first), re-run tests, and iterate until `APPROVED`.
+- **Thorough Testing & Merge:** Merge the PR into `main` only after all automated checks, runtime smoke checks, and the fresh reviewer approve. Escalate to the user only on unresolved deadlock (3 rounds) or explicit hold.
 
 ### Branching & Small Pull Request Policy
-- **Never push directly to `main`.** Always branch off fresh `main` (`<type>/issue-<N>-<short-slug>`), open a Pull Request into `main` referencing `Closes #N`, wait for review, and merge only after approval.
+- **Never push directly to `main`.** Always branch off fresh `main` (`<type>/issue-<N>-<short-slug>`), open a Pull Request into `main` referencing `Closes #N`, and merge only via PR after thorough testing and fresh heterogeneous code review approval.
 - **Strict PR Size Limit:** Every PR must stay **< 1,000 changed lines** (hard cap) and **≤ 700 changed lines** (target), measured excluding auto-generated lockfiles (`Cargo.lock`, `package-lock.json`).
 - **One Issue = One Small PR:** Size every ticket during RFC authoring to fit ≤ 700 LOC (including unit, component, and integration tests); if a branch grows past budget, split into follow-up tickets rather than shipping an oversized PR.
 
@@ -62,7 +67,8 @@ Follow the matching repository skill at each stage (automatically discoverable b
 | [`start-feature-requirements`](.agents/skills/start-feature-requirements/SKILL.md) | Starting a new feature or changing user-facing behavior (writes `FR-XX`) |
 | [`write-feature-rfc`](.agents/skills/write-feature-rfc/SKILL.md) | Translating an accepted `FR-XX` into a technical design and TDD plan (`RFC-XXXX`) |
 | [`create-rfc-issues`](.agents/skills/create-rfc-issues/SKILL.md) | Breaking an RFC's Ticket Breakdown into labeled, milestone-assigned GitHub Issues |
-| [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, checking blockers, running strict TDD + quality gates, syncing docs, and closing the issue |
+| [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, planning, getting plan review, TDD + thorough testing, small PR, fresh code review, and merge |
+| [`heterogeneous-review`](.agents/skills/heterogeneous-review/SKILL.md) | Running cross-model Plan Review (Mode A) or fresh Code Review (Mode B) via `bb thread spawn` |
 
 ## Mandatory Development Workflow: Test-Driven Development (TDD)
 
