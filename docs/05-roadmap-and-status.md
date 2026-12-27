@@ -10,19 +10,25 @@
 
 ## Milestone Roadmap
 
+> **Mandatory workflow:** All Milestone 1–4 implementation follows strict test-first **TDD** (unit, component, and integration tests written before code) as defined in [`AGENTS.md`](../AGENTS.md).
+
 ### Phase 0 — Repository & Documentation Bootstrap
 - [x] Inspect target Raspberry Pi 5 hardware, Docker setup, and `~/apps/` + Tailscale Serve layout
 - [x] Finalize stack decisions (Rust + `axum` + `sqlx::migrate!` + SQLite; React + TS + Vite + Tailwind + MapLibre; OpenFreeMap / Photon / Valhalla; single ARM64 Docker image)
 - [x] Initialize Git repository (`main`) with `.gitignore`, `README.md`, and `AGENTS.md`
 - [x] Author architecture and requirements suite in `docs/` (`01` through `05`)
 - [x] Publish repository to GitHub (`Vlad2000Andrei/trip-planner`)
+- [x] Codify mandatory TDD & testing-pyramid policy (unit, component, and integration tests) in `AGENTS.md`
+- [x] Install local Rust toolchain (`rustup`, `rustc 1.101.0`, `cargo 1.101.0`, `clippy`, `rustfmt`) on Windows
 
 ### Milestone 1 — Bootstrap & Deploy Skeleton
-- [ ] Scaffold `backend/` (`Cargo.toml`, `config.rs`, `db.rs`, `error.rs`, `main.rs`, `GET /api/v1/health`)
-- [ ] Author initial Flyway-style migration `backend/migrations/0001_initial_schema.sql` and verify auto-run + checksum tracking on startup
-- [ ] Wire `utoipa` OpenAPI endpoint (`/api/openapi.json`)
+- [ ] Set up backend test harness (ephemeral migrated SQLite helper, `wiremock`, `tower::ServiceExt`) and write failing-then-passing `/api/v1/health` integration test first
+- [ ] Scaffold `backend/` (`Cargo.toml`, `config.rs`, `db.rs`, `error.rs`, `main.rs`, `GET /api/v1/health`) with unit tests for config/error mapping
+- [ ] Author initial Flyway-style migration `backend/migrations/0001_initial_schema.sql` with DB component tests verifying auto-run, checksum tracking, WAL/FK pragmas, `CHECK` constraints, and `ON DELETE CASCADE`
+- [ ] Wire `utoipa` OpenAPI endpoint (`/api/openapi.json`) and test generated spec
+- [ ] Set up frontend test harness (`Vitest`, `@testing-library/react`, `@testing-library/user-event`, `jsdom`) and write initial failing-then-passing component tests first
 - [ ] Scaffold `frontend/` (React + TypeScript + Vite + Tailwind + MapLibre GL JS rendering an OpenFreeMap base map)
-- [ ] Add multi-stage ARM64 `Dockerfile`, `docker-compose.yml`, and `deploy/run.sh`
+- [ ] Add multi-stage ARM64 `Dockerfile`, `docker-compose.yml`, and `deploy/run.sh` (Docker Hub + WUD + Tailscale Serve `:18083` → `19094`)
 - [ ] Smoke-test container build locally and deploy skeleton to the Pi over Tailscale Serve
 
 ### Milestone 2 — Trips, Map & Shortlists
@@ -58,8 +64,9 @@
 
 ---
 
-## Open Setup Decisions (To Confirm Before Milestone 1)
+## Confirmed Setup Decisions
 
-1. **Local Rust toolchain:** Install `rustup` locally on the Windows dev machine for fast `cargo test` / `cargo run` feedback, or compile strictly inside Docker?
-2. **Pi deployment workflow:** Push ARM64 images to Docker Hub (`vlad2000andrei/trip-planner:latest`) with WUD auto-update (matching other Pi apps), build directly on the Pi over SSH while iterating, or use both (SSH builds during active development, Docker Hub + WUD once stable)?
-3. **Port allocation:** Confirm Tailscale HTTPS `:18083` → `localhost:19094` is acceptable for `trip-planner`.
+1. **Local Rust toolchain:** `rustup` installed locally on Windows (`stable-x86_64-pc-windows-msvc`, `rustc 1.101.0`, `cargo 1.101.0`, `clippy`, `rustfmt`) for fast local iteration and TDD.
+2. **Pi deployment workflow:** Single multi-stage ARM64 Docker image published to **Docker Hub** (`vlad2000andrei/trip-planner:latest`) and automatically updated on the Pi via **WUD (What's Up Docker)**, matching the existing Pi apps (`home-master`, `map-2-poster`, `budget-tracker`).
+3. **Port allocation:** Tailscale HTTPS `:18083` → `localhost:19094` (verified unused on the Raspberry Pi via `ss -tln` and `tailscale serve status`).
+4. **Development methodology:** Strict test-first **TDD** with unit, component, and integration tests written before implementation code (codified in [`AGENTS.md`](../AGENTS.md)).

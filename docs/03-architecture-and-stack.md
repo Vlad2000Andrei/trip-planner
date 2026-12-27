@@ -46,6 +46,11 @@ flowchart LR
 - **Place search / geocoding:** **Photon** (OSM-based autocomplete with location bias around the active trip's center coordinates).
 - **Routing & stop optimization:** **Valhalla** (walking, cycling, driving routes + optimized trip/TSP ordering), with **OSRM** as a lightweight fallback for standard routing legs if Valhalla is unreachable.
 
+### Testing & Quality Stack
+All development follows strict test-first **TDD** (see [`AGENTS.md`](../AGENTS.md) for the mandatory workflow and coverage expectations):
+- **Backend (Rust):** `cargo test` (co-located unit tests, repository/service component tests against ephemeral migrated SQLite DBs, and full HTTP integration tests in `backend/tests/*.rs` using `tower::ServiceExt` and `wiremock`), plus `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`.
+- **Frontend (React + TypeScript):** `Vitest`, `@testing-library/react`, `@testing-library/user-event`, and `jsdom` (unit tests for utilities/hooks, component tests with MapLibre mocked, and multi-component integration tests against mocked `/api/v1` responses), plus `tsc --noEmit`.
+
 ---
 
 ## Geo & Routing Service Architecture
@@ -106,6 +111,7 @@ trip-planner/
 
 ### Alignment with Existing `~/apps/` Convention
 Existing services on the Pi live under `~/apps/<service>/run.sh` (launched by `~/apps/run_all.sh`) and follow these conventions:
+- **Distribution & auto-updates (confirmed):** Multi-arch / `linux/arm64` Docker image published to **Docker Hub** (`vlad2000andrei/trip-planner:latest`) and automatically updated on the Pi by **WUD (What's Up Docker)**, matching `home-master`, `map-2-poster`, and `budget-tracker`.
 - `--network host`
 - `--restart always`
 - `--env-file .env`
@@ -120,7 +126,7 @@ Existing services on the Pi live under `~/apps/<service>/run.sh` (launched by `~
 | `map-2-poster` | `18081` | `19091` | Existing |
 | `budget-tracker-backend` | *(internal)* | `19092` | Existing |
 | `budget-tracker-frontend` | `18082` | `19093` | Existing |
-| **`trip-planner`** | **`18083`** | **`19094`** | **Proposed** |
+| **`trip-planner`** | **`18083`** | **`19094`** | **Confirmed (free on Pi)** |
 
 ### Single Multi-Stage `Dockerfile` Design
 1. **Stage 1 (`frontend-builder`):** Node image compiles React + Vite + Tailwind into `dist/`.
@@ -139,3 +145,4 @@ Existing services on the Pi live under `~/apps/<service>/run.sh` (launched by `~
 | **ADR-004** | **Free OSM / OpenFreeMap / Photon / Valhalla (+ OSRM fallback) behind traits + SQLite cache** | Delivers full maps, autocomplete search, routing, and TSP optimization with zero API keys while preserving a clean upgrade path for optional paid providers. |
 | **ADR-005** | **Single Docker container serving API + SPA** | Simplifies Tailscale Serve (one port), eliminates CORS, guarantees atomic frontend/backend updates via WUD, and matches `home-master` and `map-2-poster`. |
 | **ADR-006** | **Tailscale-only access, no built-in user auth in v1** | Restricting exposure to the private Tailscale tailnet keeps v1 focused and provides valid HTTPS for phone GPS and PWA installation without auth boilerplate. |
+| **ADR-007** | **Strict TDD with Unit, Component & Integration tests** | Writing tests before code across Rust modules/repos/HTTP routes and React utilities/components/flows prevents regressions during rapid iteration. |
