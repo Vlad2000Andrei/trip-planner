@@ -32,7 +32,7 @@ Do not leave docs stale after shipping code.
 
 We never jump straight into coding. Every feature or significant change flows through four disciplined stages:
 
-`Feature Idea → FR-XX → RFC-XXXX → Right-Sized Issues (#N) → Feature Branch + Plan → Heterogeneous Plan Review → TDD & Thorough Testing → Small PR (≤ 700 LOC) → Fresh Heterogeneous Code Review → Final Test & Merge to main`
+`Feature Idea → FR-XX → RFC-XXXX → Right-Sized Issues (#N) → Feature Branch + Plan → Peer Plan Review (Gemini Hydrogen / mid-tier) → TDD & Thorough Testing → Small PR (≤ 700 LOC) → Fresh Peer Code Review (new Gemini Hydrogen / mid-tier agent) → Final Test & Merge to main`
 
 1. **Functional Requirements (`docs/requirements/FR-XX-*.md`):**  
    Start from [`docs/requirements/TEMPLATE.md`](docs/requirements/TEMPLATE.md). Define user stories, exact behavioral requirements (`FR-XX.1`, …), validation/edge cases, non-goals, and concrete acceptance criteria **before** designing the implementation.
@@ -41,15 +41,16 @@ We never jump straight into coding. Every feature or significant change flows th
 3. **GitHub Issues (Jira-Style Tracking on `Vlad2000Andrei/trip-planner`):**  
    Create milestone-assigned, labeled GitHub Issues from the RFC's Ticket Breakdown (type, area, priority labels). Every ticket must link back to its FR & RFC, list dependencies (`Depends on #X`), state its PR size budget, and carry Acceptance Criteria + TDD Test Plan checklists. Back-link issue numbers (`#N`) into the RFC and `docs/05-roadmap-and-status.md`.
 4. **Feature Branch, Peer-Reviewed Plan, TDD & Small PR Merge:**  
-   Pick up one GitHub Issue at a time on a dedicated branch, plan carefully, pass **Heterogeneous Plan Review**, implement strictly test-first with thorough testing, open a small PR, pass a **fresh Heterogeneous Code Review**, re-test, and merge into `main`.
+   Pick up one GitHub Issue at a time on a dedicated branch, plan carefully, pass **Peer Plan Review**, implement strictly test-first with thorough testing, open a small PR, pass a **fresh Peer Code Review**, re-test, and merge into `main`.
 
-### Autonomous Agent Development & Heterogeneous Peer Review
-- **Plan Review (Gate 1):** Before writing code, spawn a heterogeneous reviewer agent (a different provider/model family via `bb thread spawn`) to review the plan. Iterate back-and-forth until both agents agree (`APPROVED`).
-- **Fresh Code Review (Gate 2):** After TDD implementation, thorough testing, and opening the small PR, spawn a **brand-new** heterogeneous reviewer agent (never reuse the Plan Review thread) to review the diff, tests, and docs. Fix every valid finding (regression tests first), re-run tests, and iterate until `APPROVED`.
+### Autonomous Agent Development & Peer Review
+- **Reviewer Model Tier:** Spawn a separate **Gemini Hydrogen** agent (`gemini-4-hydrogen-medium` / `gemini-4-hydrogen-high`) when available, or an equivalent mid-tier model (e.g., Claude Sonnet mid-tier) — **not** the top-of-the-line flagship model (e.g., Neon / Opus).
+- **Plan Review (Gate 1):** Before writing code, agree on the final plan (`APPROVED`) with the reviewer agent.
+- **Fresh Code Review (Gate 2):** After TDD implementation, thorough testing, and opening the small PR, spawn a **brand-new** reviewer agent (never reuse the Plan Review agent) to review the PR diff, tests, and docs. Go back-and-forth resolving every valid finding (regression tests first), re-run tests, and iterate until `APPROVED`.
 - **Thorough Testing & Merge:** Merge the PR into `main` only after all automated checks, runtime smoke checks, and the fresh reviewer approve. Escalate to the user only on unresolved deadlock (3 rounds) or explicit hold.
 
 ### Branching & Small Pull Request Policy
-- **Never push directly to `main`.** Always branch off fresh `main` (`<type>/issue-<N>-<short-slug>`), open a Pull Request into `main` referencing `Closes #N`, and merge only via PR after thorough testing and fresh heterogeneous code review approval.
+- **Never push directly to `main`.** Always branch off fresh `main` (`<type>/issue-<N>-<short-slug>`), open a Pull Request into `main` referencing `Closes #N`, and merge only via PR after thorough testing and fresh peer code review approval.
 - **Strict PR Size Limit:** Every PR must stay **< 1,000 changed lines** (hard cap) and **≤ 700 changed lines** (target), measured excluding auto-generated lockfiles (`Cargo.lock`, `package-lock.json`).
 - **One Issue = One Small PR:** Size every ticket during RFC authoring to fit ≤ 700 LOC (including unit, component, and integration tests); if a branch grows past budget, split into follow-up tickets rather than shipping an oversized PR.
 
@@ -68,7 +69,7 @@ Follow the matching repository skill at each stage (automatically discoverable b
 | [`write-feature-rfc`](.agents/skills/write-feature-rfc/SKILL.md) | Translating an accepted `FR-XX` into a technical design and TDD plan (`RFC-XXXX`) |
 | [`create-rfc-issues`](.agents/skills/create-rfc-issues/SKILL.md) | Breaking an RFC's Ticket Breakdown into labeled, milestone-assigned GitHub Issues |
 | [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, planning, getting plan review, TDD + thorough testing, small PR, fresh code review, and merge |
-| [`heterogeneous-review`](.agents/skills/heterogeneous-review/SKILL.md) | Running cross-model Plan Review (Mode A) or fresh Code Review (Mode B) via `bb thread spawn` |
+| [`peer-review`](.agents/skills/peer-review/SKILL.md) | Running Plan Review (Mode A) or fresh Code Review (Mode B) with a separate **Gemini Hydrogen** (or equivalent mid-tier) agent |
 
 ## Mandatory Development Workflow: Test-Driven Development (TDD)
 

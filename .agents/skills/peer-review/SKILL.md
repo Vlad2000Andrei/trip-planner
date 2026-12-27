@@ -1,27 +1,39 @@
 ---
-name: heterogeneous-review
+name: peer-review
 description: >-
-  Use this skill to run an independent heterogeneous peer review in trip-planner
-  using a different provider/model family via bb thread spawn — either Mode A
-  (Plan Review before coding) or Mode B (fresh Code Review before merging a PR).
+  Use this skill to run an independent agent peer review in trip-planner using a
+  separate Gemini Hydrogen agent (or equivalent mid-tier model, not top-of-the-line)
+  — either Mode A (Plan Review before coding) or Mode B (fresh Code Review before merging a PR).
 ---
 
-# Heterogeneous Agent Peer Review
+# Agent Peer Review (`Gemini Hydrogen` / Mid-Tier)
 
-Run an unbiased, cross-model peer review before writing code (**Mode A: Plan Review**) and again with a **brand-new** reviewer thread before merging any Pull Request (**Mode B: Code Review**).
+Run an unbiased peer review using a **separate reviewer agent** before writing code (**Mode A: Plan Review**) and again with a **brand-new** reviewer agent before merging any Pull Request (**Mode B: Code Review**).
 
 ## Core Rules
 
-1. **Heterogeneity:** Pick a **different provider/model family** than the implementing agent (`bb provider list` / `bb provider models`). If only one provider is available, use a different model or a fresh independent thread and note why in the PR.
-2. **Freshness (no anchored bias):** **Mode B (Code Review) MUST spawn a brand-new reviewer thread.** Never reuse the Mode A Plan Review thread.
-3. **PowerShell-safe prompts:** Write every prompt and reply to a temporary markdown file **outside the repository** and pass `--prompt-file` / `--message-file` to `bb`. Never inline multi-line markdown with backticks on the CLI.
+1. **Separate Mid-Tier Reviewer:** Always spawn a **separate reviewer agent** pinned to **Gemini Hydrogen** (`gemini-4-hydrogen-medium` or `gemini-4-hydrogen-high`) when available. If unavailable, use an **equivalent mid-tier model** (e.g., Claude Sonnet mid-tier) — **never** default to top-of-the-line flagship models (e.g., Neon / Opus) for routine review passes.
+2. **Freshness (No Confirmation Bias):** **Mode B (Code Review) MUST spawn a brand-new reviewer agent.** Never reuse the Mode A Plan Review agent or thread.
+3. **PowerShell-safe files:** When invoking `bb` CLI, write every prompt and reply to a temporary markdown file **outside the repository** and pass `--prompt-file` / `--message-file`. Never inline multi-line markdown with backticks on the CLI.
 
-## BB Invocation Pattern
+## Spawning Options
 
+**Option 1 — Antigravity `swarm` (preferred when available):**
+```text
+# Mode A: Plan Review
+swarm(action="add", name="plan-reviewer", model="gemini-4-hydrogen-high", workspace="inherit", brief="...")
+
+# Mode B: Fresh Code Review (brand-new agent, never reuse plan-reviewer)
+swarm(action="add", name="code-reviewer", model="gemini-4-hydrogen-high", workspace="inherit", brief="...")
+
+# Clean up after APPROVED
+swarm(action="kill", name="<reviewer-name>")
+```
+
+**Option 2 — BB CLI thread:**
 ```powershell
-# Spawn reviewer thread (Mode A or a brand-new thread for Mode B)
 bb thread spawn --parent-self --project $env:BB_PROJECT_ID --environment $env:BB_ENVIRONMENT_ID `
-  --provider <other-provider> --title "<Plan|Code> review: #<N>" --prompt-file <prompt.md>
+  --model gemini-4-hydrogen-high --title "<Plan|Code> review: #<N>" --prompt-file <prompt.md>
 
 # Continue back-and-forth until explicit APPROVED
 bb thread tell <reviewer-thread-id> --message-file <reply.md>
@@ -39,7 +51,7 @@ Revise the plan and reply until the reviewer explicitly responds **`APPROVED`**.
 
 ## Mode B — Code Review (Before Merging PR)
 
-Spawn a **new** heterogeneous reviewer thread and share:
+Spawn a **new** reviewer agent and share:
 - PR number/URL, issue `#N`, linked `FR-XX` / `RFC-XXXX`
 - Full diff command (`git diff main...HEAD`) and summary of changed lines
 - Complete test and runtime verification output

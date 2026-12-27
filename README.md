@@ -27,5 +27,5 @@ A personal, self-hosted, map-first trip planning tool built to run efficiently o
 | [docs/05-roadmap-and-status.md](docs/05-roadmap-and-status.md) | Milestone checklists, current progress, and confirmed setup decisions |
 | [docs/requirements/](docs/requirements/) | Detailed Functional Requirements (`FR-00`–`FR-05`) and template |
 | [docs/rfcs/](docs/rfcs/) | Technical RFCs (`RFC-0001`–`RFC-0005`) and template |
-| [.agents/skills/](.agents/skills/) | Repository agent workflow skills (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`, `heterogeneous-review`) |
+| [.agents/skills/](.agents/skills/) | Repository agent workflow skills (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`, `peer-review`) |
 | [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) | Jira-style ticket tracking across [Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) |

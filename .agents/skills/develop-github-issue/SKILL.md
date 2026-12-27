@@ -8,7 +8,7 @@ description: >-
 
 # Develop GitHub Issue (`#N`)
 
-Implement one GitHub Issue at a time on a **feature branch** using careful planning, **heterogeneous peer review** (`heterogeneous-review`), strict **Red → Green → Refactor** TDD, thorough testing, and a **small Pull Request** merged into `main` only after code review approval (never push directly to `main`).
+Implement one GitHub Issue at a time on a **feature branch** using careful planning, **agent peer review** (`peer-review` with **Gemini Hydrogen** or equivalent mid-tier model), strict **Red → Green → Refactor** TDD, thorough testing, and a **small Pull Request** merged into `main` only after code review approval (never push directly to `main`).
 
 ## Steps
 
@@ -19,8 +19,8 @@ Implement one GitHub Issue at a time on a **feature branch** using careful plann
    - Branch off fresh `main`: `git checkout main && git pull --ff-only && git checkout -b <type>/issue-<N>-<short-slug>`.
 2. **Plan carefully:**
    - Draft a concrete implementation and TDD plan covering exact files, edge cases, Unit/Component/Integration tests, and estimated diff size (**≤ 700 LOC target**, **< 1,000 LOC hard cap** excl. lockfiles).
-3. **Heterogeneous Plan Review (Gate 1):**
-   - Follow [`heterogeneous-review`](../heterogeneous-review/SKILL.md) (**Mode A**) with a different-provider reviewer agent and iterate until explicitly **`APPROVED`** before writing code.
+3. **Peer Plan Review (Gate 1):**
+   - Follow [`peer-review`](../peer-review/SKILL.md) (**Mode A**) with a separate **Gemini Hydrogen** agent (or equivalent mid-tier model, not top-of-the-line) and iterate until explicitly **`APPROVED`** before writing code.
 4. **Strict TDD Implementation & Doc Sync:**
    - Stay inside the ticket's Acceptance Criteria (update `FR-XX`/`RFC-XXXX` or open follow-ups rather than silently drifting).
    - **Red:** Write failing tests **first** across Unit (`#[cfg(test)]` / `*.test.ts`), Component (ephemeral migrated SQLite / `*.test.tsx` + RTL + mocked MapLibre), and Integration (`backend/tests/*.rs` + `tower::ServiceExt` + `wiremock` / multi-component flows). Run and confirm expected failures.
@@ -32,8 +32,8 @@ Implement one GitHub Issue at a time on a **feature branch** using careful plann
    - Run runtime/smoke verification where applicable (booting the server, hitting endpoints, checking migrations, container smoke test, or browser verification).
    - Check diff size: `git diff --shortstat main...HEAD -- ':!**/Cargo.lock' ':!**/package-lock.json'` (must be `< 1,000` lines, target `≤ 700`; split if oversized).
    - Push ONLY the feature branch (`git push -u origin <branch>`) and open a PR (`gh pr create --base main --head <branch>`) referencing `Closes #N`, linked FR/RFC, diff line count, and verification evidence.
-6. **Fresh Heterogeneous Code Review (Gate 2):**
-   - Follow [`heterogeneous-review`](../heterogeneous-review/SKILL.md) (**Mode B**) using a **brand-new** different-provider reviewer thread (never reuse the Plan Review thread).
+6. **Fresh Peer Code Review (Gate 2):**
+   - Follow [`peer-review`](../peer-review/SKILL.md) (**Mode B**) using a **brand-new** separate **Gemini Hydrogen** agent (or equivalent mid-tier model; never reuse the Plan Review agent).
    - Fix every valid finding (writing regression tests first for bugs), re-run tests, push to the feature branch, and iterate until explicitly **`APPROVED`** with zero unresolved blockers.
 7. **Final Test Pass & Merge into `main`:**
    - Confirm the final commit passes every automated check cleanly, post a review & verification summary on the PR, and merge via `gh pr merge <pr> --squash --delete-branch` (closing `#N`).

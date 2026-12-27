@@ -11,7 +11,7 @@
 
 ## Milestone Roadmap
 
-> **Mandatory workflow ("No VibeCoding"):** Every feature flows through **Functional Requirements (`docs/requirements/`) → Technical RFC (`docs/rfcs/`) → Right-Sized Issues (`#N`) → Feature Branch + Plan → Heterogeneous Plan Review → TDD & Thorough Testing → Small PR (`≤ 700 LOC` target, `< 1,000 LOC` hard cap) → Fresh Heterogeneous Code Review → Final Test & Merge to `main`** as defined in [`AGENTS.md`](../AGENTS.md).
+> **Mandatory workflow ("No VibeCoding"):** Every feature flows through **Functional Requirements (`docs/requirements/`) → Technical RFC (`docs/rfcs/`) → Right-Sized Issues (`#N`) → Feature Branch + Plan → Peer Plan Review → TDD & Thorough Testing → Small PR (`≤ 700 LOC` target, `< 1,000 LOC` hard cap) → Fresh Peer Code Review → Final Test & Merge to `main`** as defined in [`AGENTS.md`](../AGENTS.md).
 
 ### Phase 0 — Repository, Architecture, FRs, RFCs & Issue Tracking
 - [x] Inspect target Raspberry Pi 5 hardware, Docker setup, and `~/apps/` + Tailscale Serve layout
@@ -25,7 +25,7 @@
 - [x] Author Functional Requirements for all v1 features (`FR-00` through `FR-05`)
 - [x] Author Technical RFCs derived from FRs (`RFC-0001` through `RFC-0005`)
 - [x] Create GitHub labels (12), milestones (4), and Jira-style issues (`#1`–`#34`, right-sized to ≤ 700 LOC target / < 1,000 LOC cap) linked back to FRs & RFCs
-- [x] Create repository workflow skills under `.agents/skills/` (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`, `heterogeneous-review`)
+- [x] Create repository workflow skills under `.agents/skills/` (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`, `peer-review`)
 
 ### Milestone 1 — Bootstrap & Deploy Skeleton
 *FR: [`FR-00`](requirements/FR-00-platform-and-foundation.md) · RFC: [`RFC-0001`](rfcs/RFC-0001-platform-bootstrap-and-deployment.md)*
@@ -90,4 +90,4 @@
 3. **Port allocation:** Tailscale HTTPS `:18083` → `localhost:19094` (verified unused on the Raspberry Pi via `ss -tln` and `tailscale serve status`).
 4. **Development methodology:** Strict **FR → RFC → GitHub Issues → Feature Branch + TDD → Small PR** workflow with unit, component, and integration tests written before implementation code (codified in [`AGENTS.md`](../AGENTS.md)).
 5. **Branching & PR size policy:** Never push directly to `main`. Every issue ships as its own small Pull Request targeting **≤ 700 changed lines** (hard cap **< 1,000 changed lines**, excluding lockfiles) reviewed before merging into `main`.
-6. **Autonomous heterogeneous peer-review workflow:** Plan Review → TDD & thorough testing → Small PR → **fresh** Code Review (different provider/model family via `bb thread spawn`) → Merge to `main`.
+6. **Autonomous peer-review workflow:** Plan Review → TDD & thorough testing → Small PR → **fresh** Code Review using a separate **Gemini Hydrogen** (`gemini-4-hydrogen-medium`/`high`) agent or equivalent mid-tier model (not top-of-the-line) → Merge to `main`.
