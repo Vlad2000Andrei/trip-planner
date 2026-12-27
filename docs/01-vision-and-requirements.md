@@ -25,6 +25,17 @@ Every interface in the app supports one of three natural phases of a trip:
 
 ## Functional Requirements
 
+High-level requirement areas are summarized below. Detailed, testable behavioral specifications live in [`docs/requirements/`](requirements/):
+
+| Spec ID | Document | Target Milestone | Linked RFC |
+| --- | --- | --- | --- |
+| **`FR-00`** | [FR-00: Platform & Foundation](requirements/FR-00-platform-and-foundation.md) | Milestone 1 | [RFC-0001](rfcs/RFC-0001-platform-bootstrap-and-deployment.md) |
+| **`FR-01`** | [FR-01: Multi-Trip Management](requirements/FR-01-trips-management.md) | Milestone 2 | [RFC-0002](rfcs/RFC-0002-trips-geocoding-and-shortlists.md) |
+| **`FR-02`** | [FR-02: Places & Shortlists](requirements/FR-02-places-and-shortlists.md) | Milestone 2 | [RFC-0002](rfcs/RFC-0002-trips-geocoding-and-shortlists.md) |
+| **`FR-03`** | [FR-03: Day Planner, Maps & Routing](requirements/FR-03-day-planner-and-routing.md) | Milestone 3 | [RFC-0003](rfcs/RFC-0003-day-planner-and-routing.md) |
+| **`FR-04`** | [FR-04: Transport & Accommodation](requirements/FR-04-transport-and-accommodation.md) | Milestone 4 | [RFC-0004](rfcs/RFC-0004-transport-and-accommodation.md) |
+| **`FR-05`** | [FR-05: Mobile Companion & PWA](requirements/FR-05-mobile-companion-pwa.md) | Milestone 4 | [RFC-0005](rfcs/RFC-0005-mobile-companion-pwa.md) |
+
 ### FR-1 — Multi-Trip Management
 - Create, edit, and delete multiple trips.
 - Store `title`, `description`, `start_date`, `end_date`, `default_map_center` (`center_lat`, `center_lng`), and optional zoom/region bias for place search.

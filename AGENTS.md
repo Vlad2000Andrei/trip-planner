@@ -8,21 +8,56 @@ Before modifying architecture, database schemas, API routes, or major UI views, 
 
 1. [`docs/01-vision-and-requirements.md`](docs/01-vision-and-requirements.md) — Goals, core user workflows, functional/non-functional requirements (`FR-1`–`FR-6`), and v1 vs. v2 scope.
 2. [`docs/02-interfaces-and-ux.md`](docs/02-interfaces-and-ux.md) — Intended views, layout sketches, map behaviors, and mobile companion flows.
-3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-007`).
+3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-008`).
 4. [`docs/04-data-model-and-api.md`](docs/04-data-model-and-api.md) — SQLite schema, migration policy, domain linking invariants, and `/api/v1` REST contract.
-5. [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) — Current project status, milestone checklists, and confirmed setup decisions.
+5. [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) — Current project status, milestone checklists, GitHub issue links, and confirmed setup decisions.
+6. [`docs/requirements/`](docs/requirements/) — Detailed Functional Requirements specs (`FR-00`–`FR-05`) written before RFCs.
+7. [`docs/rfcs/`](docs/rfcs/) — Technical RFCs (`RFC-0001`–`RFC-0005`) translating FRs into designs, TDD plans, and GitHub issue breakdowns.
 
 ## Mandatory Documentation Maintenance Rule
 
 Keep documentation accurate as the codebase evolves. In the **same unit of work** as any meaningful change:
 
-- **Feature implemented or milestone advanced:** Update checkboxes and status in `docs/05-roadmap-and-status.md`.
+- **Feature implemented or milestone advanced:** Update checkboxes and status in `docs/05-roadmap-and-status.md` (and keep corresponding GitHub Issue / Milestone status in sync).
+- **Functional behavior changed:** Update the relevant spec in `docs/requirements/FR-XX-*.md`.
+- **Technical design changed:** Update the relevant RFC in `docs/rfcs/RFC-XXXX-*.md` (or draft a new RFC).
 - **Schema or migration added/changed:** Update table specs, ER diagram, and linking rules in `docs/04-data-model-and-api.md`.
 - **API endpoint added/changed:** Update the endpoint table and contract notes in `docs/04-data-model-and-api.md` (and keep `utoipa` annotations in sync once code exists).
 - **UI view or interaction changed:** Update `docs/02-interfaces-and-ux.md`.
 - **Architectural decision changed:** Update or add an ADR in `docs/03-architecture-and-stack.md`.
 
 Do not leave docs stale after shipping code.
+
+## Mandatory Feature Lifecycle ("No VibeCoding")
+
+We never jump straight into coding. Every feature or significant change flows through four disciplined stages:
+
+`Feature Idea → FR-XX → RFC-XXXX → GitHub Issues (#N) → TDD Implementation → Docs & Issue Sync`
+
+1. **Functional Requirements (`docs/requirements/FR-XX-*.md`):**  
+   Start from [`docs/requirements/TEMPLATE.md`](docs/requirements/TEMPLATE.md). Define user stories, exact behavioral requirements (`FR-XX.1`, …), validation/edge cases, non-goals, and concrete acceptance criteria **before** designing the implementation.
+2. **Technical RFC (`docs/rfcs/RFC-XXXX-*.md`):**  
+   Start from [`docs/rfcs/TEMPLATE.md`](docs/rfcs/TEMPLATE.md). Translate accepted FRs into data model/migration changes, backend modules & API contracts, frontend components/state, trade-offs, a **TDD Test Plan** (unit / component / integration), and a **Ticket Breakdown**.
+3. **GitHub Issues (Jira-Style Tracking on `Vlad2000Andrei/trip-planner`):**  
+   Create milestone-assigned, labeled GitHub Issues from the RFC's Ticket Breakdown (type, area, priority labels). Every ticket must link back to its FR & RFC, list dependencies (`Depends on #X`), and carry Acceptance Criteria + TDD Test Plan checklists. Back-link issue numbers (`#N`) into the RFC and `docs/05-roadmap-and-status.md`.
+4. **TDD Implementation (Red → Green → Refactor):**  
+   Pick up one GitHub Issue at a time and implement it strictly test-first as specified below.
+
+### Working with GitHub Issues
+- **Check dependencies first:** Before starting `#N`, verify every issue in `Depends on #X` is closed.
+- **One ticket at a time:** Stay strictly within the ticket's Acceptance Criteria. If requirements or technical design must change, update `FR-XX` / `RFC-XXXX` (or open a follow-up issue) rather than silently widening scope.
+- **Commits & closure:** Reference `#N` in commits (`Closes #N` when completed) and update `docs/05-roadmap-and-status.md` and affected `docs/` in the same unit of work.
+
+### Repository Workflow Skills (`.agents/skills/`)
+
+Follow the matching repository skill at each stage (automatically discoverable by agents in `.agents/skills/`):
+
+| Skill | Use When |
+| --- | --- |
+| [`start-feature-requirements`](.agents/skills/start-feature-requirements/SKILL.md) | Starting a new feature or changing user-facing behavior (writes `FR-XX`) |
+| [`write-feature-rfc`](.agents/skills/write-feature-rfc/SKILL.md) | Translating an accepted `FR-XX` into a technical design and TDD plan (`RFC-XXXX`) |
+| [`create-rfc-issues`](.agents/skills/create-rfc-issues/SKILL.md) | Breaking an RFC's Ticket Breakdown into labeled, milestone-assigned GitHub Issues |
+| [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, checking blockers, running strict TDD + quality gates, syncing docs, and closing the issue |
 
 ## Mandatory Development Workflow: Test-Driven Development (TDD)
 

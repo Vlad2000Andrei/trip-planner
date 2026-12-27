@@ -24,4 +24,8 @@ A personal, self-hosted, map-first trip planning tool built to run efficiently o
 | [docs/02-interfaces-and-ux.md](docs/02-interfaces-and-ux.md) | Desktop split-screen workspace, Trips Home, and mobile companion views |
 | [docs/03-architecture-and-stack.md](docs/03-architecture-and-stack.md) | System diagram, stack rationale, geo/routing design, Pi deployment, and ADRs |
 | [docs/04-data-model-and-api.md](docs/04-data-model-and-api.md) | SQLite schema, ER diagram, migration rules, domain linking, and REST API contract |
-| [docs/05-roadmap-and-status.md](docs/05-roadmap-and-status.md) | Milestone checklists, current progress, and open setup decisions |
+| [docs/05-roadmap-and-status.md](docs/05-roadmap-and-status.md) | Milestone checklists, current progress, and confirmed setup decisions |
+| [docs/requirements/](docs/requirements/) | Detailed Functional Requirements (`FR-00`–`FR-05`) and template |
+| [docs/rfcs/](docs/rfcs/) | Technical RFCs (`RFC-0001`–`RFC-0005`) and template |
+| [.agents/skills/](.agents/skills/) | Repository agent workflow skills (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`) |
+| [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) | Jira-style ticket tracking across [Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) |
