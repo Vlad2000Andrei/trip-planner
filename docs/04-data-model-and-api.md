@@ -173,7 +173,7 @@ All primary keys use `TEXT` UUID strings (generated server-side). Timestamps (`c
 | `arrival_lng` | `REAL` | Destination hub longitude |
 | `departure_date` | `TEXT NOT NULL` | `YYYY-MM-DD` |
 | `departure_time` | `TEXT` | `HH:MM` |
-| `arrival_date` | `TEXT` | `YYYY-MM-DD` |
+| `arrival_date` | `TEXT` | `YYYY-MM-DD` (nullable; `>= departure_date`) |
 | `arrival_time` | `TEXT` | `HH:MM` |
 | `notes` | `TEXT` | Platform, baggage, seat info |
 | `created_at` | `TEXT NOT NULL` | ISO-8601 UTC |
