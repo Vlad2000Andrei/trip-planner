@@ -1,0 +1,32 @@
+# Rust / Backend
+backend/target/
+target/
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+dist/
+.vite/
+*.local
+
+# SQLite & local runtime data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs, OS & IDE
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
