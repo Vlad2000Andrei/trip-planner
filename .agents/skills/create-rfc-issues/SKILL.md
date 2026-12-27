@@ -33,7 +33,7 @@ Confirm the target `docs/rfcs/RFC-XXXX-*.md` exists with both a **TDD Test Plan*
    - **Acceptance Criteria:** Concrete `- [ ]` checkboxes
    - **TDD Test Plan (Write Failing Tests First):** Unit, Component, and Integration test checklists
    - **Reminder:** Link to `AGENTS.md` TDD + Quality Gate + doc-sync rule
-6. **Back-link exact issue numbers:** Replace `TBD` in the RFC's Ticket Breakdown table with `[#N](https://github.com/Vlad2000Andrei/trip-planner/issues/N)`, and add matching checklist entries under the right milestone in [`docs/05-roadmap-and-status.md`](../../../docs/05-roadmap-and-status.md).
+6. **Back-link exact issue numbers:** Replace `TBD` in the RFC's Ticket Breakdown table with `[#N](https://github.com/Vlad2000Andrei/trip-planner/issues/N)`, and add matching checklist entries under the right milestone in [`docs/05-roadmap-and-status.md`](../../../docs/05-roadmap-and-status.md). Commit these doc updates on a feature branch and open a small PR into `main` (**never push directly to `main`**).
 
 ## Verification
 

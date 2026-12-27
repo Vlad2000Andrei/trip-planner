@@ -19,6 +19,7 @@ Run an unbiased peer review using a **separate reviewer agent** before writing c
 ## Spawning Options
 
 **Option 1 — Antigravity `swarm` (preferred when available):**
+Check `swarm(action="models")` first to confirm `gemini-4-hydrogen-high` (or `-medium`) is available and has quota:
 ```text
 # Mode A: Plan Review
 swarm(action="add", name="plan-reviewer", model="gemini-4-hydrogen-high", workspace="inherit", brief="...")
@@ -53,8 +54,9 @@ Revise the plan and reply until the reviewer explicitly responds **`APPROVED`**.
 
 Spawn a **new** reviewer agent and share:
 - PR number/URL, issue `#N`, linked `FR-XX` / `RFC-XXXX`
-- Full diff command (`git diff main...HEAD`) and summary of changed lines
+- Full diff command (`git diff origin/main...HEAD`) and summary of changed lines
 - Complete test and runtime verification output
+- *Tip for swarm reviewers without interactive shell approval:* export `git diff origin/main...HEAD`, `--shortstat`, `gh pr view`, and test output into a temporary markdown review packet **outside the repository** so the reviewer can inspect everything via `read_file`.
 
 Ask for an adversarial review covering:
 - Logic bugs, edge cases, error handling, and security/data-loss risks

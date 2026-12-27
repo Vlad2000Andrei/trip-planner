@@ -14,7 +14,7 @@ Implement one GitHub Issue at a time on a **feature branch** using careful plann
 
 1. **Inspect ticket, dependencies & branch:**
    - Run `gh issue view <N> -R Vlad2000Andrei/trip-planner`.
-   - Confirm every issue under `Depends on` is closed (`gh issue view <dep> --json state`). If a blocker is still open, stop or work the blocker first.
+   - Confirm every issue under `Depends on` is closed (`gh issue view <dep> -R Vlad2000Andrei/trip-planner --json state`). If a blocker is still open, stop or work the blocker first.
    - Read the linked `FR-XX`, `RFC-XXXX`, and relevant `docs/` (`04-data-model-and-api.md`, `02-interfaces-and-ux.md`).
    - Branch off fresh `main`: `git checkout main && git pull --ff-only && git checkout -b <type>/issue-<N>-<short-slug>`.
 2. **Plan carefully:**
@@ -30,13 +30,13 @@ Implement one GitHub Issue at a time on a **feature branch** using careful plann
 5. **Thorough Verification & Open Small PR:**
    - Run all applicable automated gates: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `npm test`, `npx tsc --noEmit`, `npm run build`.
    - Run runtime/smoke verification where applicable (booting the server, hitting endpoints, checking migrations, container smoke test, or browser verification).
-   - Check diff size: `git diff --shortstat main...HEAD -- ':!**/Cargo.lock' ':!**/package-lock.json'` (must be `< 1,000` lines, target `≤ 700`; split if oversized).
-   - Push ONLY the feature branch (`git push -u origin <branch>`) and open a PR (`gh pr create --base main --head <branch>`) referencing `Closes #N`, linked FR/RFC, diff line count, and verification evidence.
+   - Check diff size: `git fetch origin main && git diff --shortstat origin/main...HEAD -- ':!**/Cargo.lock' ':!**/package-lock.json'` (must be `< 1,000` lines, target `≤ 700`; split if oversized).
+   - Push ONLY the feature branch (`git push -u origin <branch>`) and open a PR (`gh pr create -R Vlad2000Andrei/trip-planner --base main --head <branch>`) referencing `Closes #N`, linked FR/RFC, diff line count, and verification evidence.
 6. **Fresh Peer Code Review (Gate 2):**
    - Follow [`peer-review`](../peer-review/SKILL.md) (**Mode B**) using a **brand-new** separate **Gemini Hydrogen** agent (or equivalent mid-tier model; never reuse the Plan Review agent).
    - Fix every valid finding (writing regression tests first for bugs), re-run tests, push to the feature branch, and iterate until explicitly **`APPROVED`** with zero unresolved blockers.
 7. **Final Test Pass & Merge into `main`:**
-   - Confirm the final commit passes every automated check cleanly, post a review & verification summary on the PR, and merge via `gh pr merge <pr> --squash --delete-branch` (closing `#N`).
+   - Confirm the final commit passes every automated check cleanly, post a review & verification summary on the PR, and merge via `gh pr merge <pr> -R Vlad2000Andrei/trip-planner --squash --delete-branch` (closing `#N`).
    - Pull `main` and verify `gh issue view <N> -R Vlad2000Andrei/trip-planner --json state` reports `CLOSED`. **Never push directly to `main`.**
 
 ## Verification
