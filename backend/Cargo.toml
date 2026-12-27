@@ -1,0 +1,18 @@
+[package]
+name = "trip-planner-backend"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+test-helpers = ["dep:tempfile"]
+
+[dependencies]
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tempfile = { version = "3", optional = true }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+trip-planner-backend = { path = ".", features = ["test-helpers"] }

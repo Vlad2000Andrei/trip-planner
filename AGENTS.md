@@ -113,4 +113,4 @@ Every unit of work must pass all checks before being considered complete (once c
 5. **Single-container Raspberry Pi 5 target:**
    - Package as a single multi-stage ARM64 (`aarch64`) Docker image published to **Docker Hub** (`vlad2000andrei/trip-planner:latest`), containing both the Rust binary and compiled frontend static bundle, and auto-updated on the Pi via **WUD (What's Up Docker)**.
    - Target host layout follows `~/apps/trip_planner/` on the Pi: `--network host`, `--restart always`, `--env-file .env`, bind-mounted data volume (`~/apps/trip_planner/data:/data`), WUD update labels (`wud.watch=true`, `wud.watch.digest=true`), exposed via Tailscale Serve (`:18083` → `localhost:19094`, verified free on the Pi).
-6. **Current phase:** No application code exists yet. Do not scaffold code files until requested.
+6. **Current phase:** Milestone 1 is in progress (`backend/` SQLite schema, WAL/FK pool, and test harness added in `#2`). Follow the ticket sequence in `docs/05-roadmap-and-status.md`.

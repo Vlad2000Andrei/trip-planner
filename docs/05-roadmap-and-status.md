@@ -2,8 +2,8 @@
 
 ## Current Status
 
-- **Active Phase:** **Phase 0 — Requirements, RFCs, Governance & Issue Tracking (Complete)**
-- **Code Written:** None yet (intentionally deferred until Vlad reviews FRs, RFCs, and tickets and gives the go-ahead).
+- **Active Phase:** **Milestone 1 — Bootstrap & Deploy Skeleton (In Progress)**
+- **Code Written:** Backend SQLite schema (`0001_initial_schema.sql`), WAL/FK pool & DB test harness (`#2`).
 - **Tracking Board:** [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) · [GitHub Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) (34 small-PR tickets across 4 milestones).
 - **Target Deployment:** Raspberry Pi 5 (`aarch64`, Docker Hub + WUD, Tailscale Serve `:18083` → `localhost:19094`).
 
@@ -29,7 +29,7 @@
 
 ### Milestone 1 — Bootstrap & Deploy Skeleton
 *FR: [`FR-00`](requirements/FR-00-platform-and-foundation.md) · RFC: [`RFC-0001`](rfcs/RFC-0001-platform-bootstrap-and-deployment.md)*
-- [ ] [`#2`](https://github.com/Vlad2000Andrei/trip-planner/issues/2) — Create `0001_initial_schema.sql` migration, SQLite WAL/FK pool & ephemeral DB test harness (~500 LOC)
+- [x] [`#2`](https://github.com/Vlad2000Andrei/trip-planner/issues/2) — Create `0001_initial_schema.sql` migration, SQLite WAL/FK pool & ephemeral DB test harness (~500 LOC)
 - [ ] [`#1`](https://github.com/Vlad2000Andrei/trip-planner/issues/1) — Scaffold Rust Axum server, config, error envelope, OpenAPI & `/api/v1/health` (~520 LOC, deps: `#2`)
 - [ ] [`#3`](https://github.com/Vlad2000Andrei/trip-planner/issues/3) — Scaffold React + TS + Vite + Tailwind + Vitest/RTL/jsdom test harness (~480 LOC)
 - [ ] [`#4`](https://github.com/Vlad2000Andrei/trip-planner/issues/4) — Implement MapLibre GL JS base map component with OpenFreeMap tiles (~300 LOC)
