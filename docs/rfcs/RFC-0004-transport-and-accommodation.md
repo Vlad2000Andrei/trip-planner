@@ -70,9 +70,11 @@ Uses `accommodations` and `transports` from `0001_initial_schema.sql` — **no n
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T16 | [#16](https://github.com/Vlad2000Andrei/trip-planner/issues/16) | Backend / DB | P0 | Implement Accommodations CRUD, dynamic day night/check-out linking & hotel route anchoring |
-| T17 | [#17](https://github.com/Vlad2000Andrei/trip-planner/issues/17) | Backend / DB | P0 | Implement Transports CRUD & automatic departure/arrival day linking |
-| T18 | [#18](https://github.com/Vlad2000Andrei/trip-planner/issues/18) | Frontend | P0 | Build Logistics tab (Accommodations & Transports) with 1-click booking-ref copy & hub search |
-| T19 | [#19](https://github.com/Vlad2000Andrei/trip-planner/issues/19) | Frontend | P0 | Integrate hotel anchors & transport cards into Day Planner and render stay pins/transport arcs on map |
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T16 | [#16](https://github.com/Vlad2000Andrei/trip-planner/issues/16) | Backend / DB | P0 | ~480 | Accommodations CRUD API & dynamic staying/check-out day linking |
+| T32 | [#32](https://github.com/Vlad2000Andrei/trip-planner/issues/32) | Backend | P0 | ~380 | Hotel start/end route anchoring on `/days/:id/route` & `/days/:id/optimize` |
+| T17 | [#17](https://github.com/Vlad2000Andrei/trip-planner/issues/17) | Backend / DB | P0 | ~600 | Transports CRUD API & automatic departure/arrival day linking |
+| T18 | [#18](https://github.com/Vlad2000Andrei/trip-planner/issues/18) | Frontend | P0 | ~480 | `CopyButton`, Logistics API client & Accommodations tab/modal |
+| T33 | [#33](https://github.com/Vlad2000Andrei/trip-planner/issues/33) | Frontend | P0 | ~480 | Transports section & dual-hub Photon modal on Logistics tab |
+| T19 | [#19](https://github.com/Vlad2000Andrei/trip-planner/issues/19) | Frontend | P0 | ~620 | Hotel anchors & transport cards in Day Planner + stay pins/transport arcs on map |

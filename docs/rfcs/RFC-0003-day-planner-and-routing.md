@@ -83,10 +83,14 @@ Uses `days`, `day_stops`, and `route_cache` from `0001_initial_schema.sql`. No s
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T11 | [#11](https://github.com/Vlad2000Andrei/trip-planner/issues/11) | Backend / DB | P0 | Implement Days metadata, Day Stops CRUD & atomic stop reorder transaction |
-| T12 | [#12](https://github.com/Vlad2000Andrei/trip-planner/issues/12) | Backend | P0 | Implement `Router` trait, Valhalla client, OSRM fallback, `route_cache` & `/days/:id/route` |
-| T13 | [#13](https://github.com/Vlad2000Andrei/trip-planner/issues/13) | Backend | P1 | Implement Valhalla TSP day-order optimization endpoint (`/days/:id/optimize`) |
-| T14 | [#14](https://github.com/Vlad2000Andrei/trip-planner/issues/14) | Frontend | P0 | Build Day Planner timeline with `@dnd-kit` drag-and-drop, proximity shortlist picker & leg connectors |
-| T15 | [#15](https://github.com/Vlad2000Andrei/trip-planner/issues/15) | Frontend | P0 | Render day route polylines, numbered pins, `Day + Nearby Unscheduled` map mode & Optimize preview |
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T11 | [#11](https://github.com/Vlad2000Andrei/trip-planner/issues/11) | Backend / DB | P0 | ~480 | Days & Day Stops models, validation & transactional service (incl. atomic reorder) |
+| T28 | [#28](https://github.com/Vlad2000Andrei/trip-planner/issues/28) | Backend | P0 | ~420 | Days & Day Stops REST endpoints (`/days`, `/stops`, `/reorder`) & HTTP integration tests |
+| T12 | [#12](https://github.com/Vlad2000Andrei/trip-planner/issues/12) | Backend | P0 | ~520 | `RouterProvider` trait, polyline6 decoder, Valhalla/OSRM clients & leg estimator |
+| T29 | [#29](https://github.com/Vlad2000Andrei/trip-planner/issues/29) | Backend | P0 | ~460 | SQLite `route_cache` fallback orchestrator & `GET /api/v1/days/:id/route` |
+| T13 | [#13](https://github.com/Vlad2000Andrei/trip-planner/issues/13) | Backend | P1 | ~500 | Valhalla TSP day-order optimization endpoint (`/days/:id/optimize`) |
+| T14 | [#14](https://github.com/Vlad2000Andrei/trip-planner/issues/14) | Frontend | P0 | ~560 | Day Planner panel, day tabs & `@dnd-kit` sortable stop timeline |
+| T30 | [#30](https://github.com/Vlad2000Andrei/trip-planner/issues/30) | Frontend | P0 | ~520 | Geo utilities, proximity Pull from Shortlist modal & travel leg connectors |
+| T15 | [#15](https://github.com/Vlad2000Andrei/trip-planner/issues/15) | Frontend | P0 | ~460 | Day route polylines, numbered pins & `Day + Nearby Unscheduled` map filter modes |
+| T31 | [#31](https://github.com/Vlad2000Andrei/trip-planner/issues/31) | Frontend | P1 | ~360 | Optimize Day Order preview/apply modal & route refresh flow |

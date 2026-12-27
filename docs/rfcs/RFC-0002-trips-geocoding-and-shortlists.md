@@ -76,10 +76,15 @@ Uses `trips`, `days`, `places`, `day_stops`, and `geocode_cache` from `0001_init
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T6 | [#6](https://github.com/Vlad2000Andrei/trip-planner/issues/6) | Backend / DB | P0 | Implement Trips CRUD API & date-range auto-sync for days |
-| T7 | [#7](https://github.com/Vlad2000Andrei/trip-planner/issues/7) | Backend | P0 | Implement `Geocoder` trait, Photon client, SQLite `geocode_cache` & `/api/v1/geo/search` |
-| T8 | [#8](https://github.com/Vlad2000Andrei/trip-planner/issues/8) | Backend / DB | P0 | Implement Places/Shortlists CRUD API with scheduled-day projection & filters |
-| T9 | [#9](https://github.com/Vlad2000Andrei/trip-planner/issues/9) | Frontend | P0 | Build Trips Home page (`Upcoming`/`Draft`/`Past`) & Create/Edit Trip modal with destination search |
-| T10 | [#10](https://github.com/Vlad2000Andrei/trip-planner/issues/10) | Frontend | P0 | Build desktop split-screen Trip Workspace, Shortlists panel & interactive MapLibre pins/drop-pin |
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T6 | [#6](https://github.com/Vlad2000Andrei/trip-planner/issues/6) | Backend / DB | P0 | ~450 | Trip models, date-sync algorithm & transactional trip service |
+| T23 | [#23](https://github.com/Vlad2000Andrei/trip-planner/issues/23) | Backend | P0 | ~400 | Trips CRUD REST endpoints (`/api/v1/trips`), OpenAPI & HTTP integration tests |
+| T7 | [#7](https://github.com/Vlad2000Andrei/trip-planner/issues/7) | Backend | P0 | ~620 | `Geocoder` trait, Photon client, SQLite `geocode_cache` & `/api/v1/geo/search` |
+| T8 | [#8](https://github.com/Vlad2000Andrei/trip-planner/issues/8) | Backend / DB | P0 | ~440 | Place models, validation & Shortlist service with scheduled-day projection |
+| T24 | [#24](https://github.com/Vlad2000Andrei/trip-planner/issues/24) | Backend | P0 | ~380 | Places/Shortlists REST endpoints, OpenAPI & HTTP integration tests |
+| T9 | [#9](https://github.com/Vlad2000Andrei/trip-planner/issues/9) | Frontend | P0 | ~420 | Trips API client, router & Trips Home page (`Upcoming`/`Draft`/`Past`) |
+| T25 | [#25](https://github.com/Vlad2000Andrei/trip-planner/issues/25) | Frontend | P0 | ~420 | Create/Edit Trip modal with Photon destination search & `409` date-shrink guard |
+| T10 | [#10](https://github.com/Vlad2000Andrei/trip-planner/issues/10) | Frontend | P0 | ~360 | Desktop split-screen Trip Workspace shell & Places API client |
+| T26 | [#26](https://github.com/Vlad2000Andrei/trip-planner/issues/26) | Frontend | P0 | ~560 | Shortlists panel (filters & badges) & Place add/edit modal with Photon search |
+| T27 | [#27](https://github.com/Vlad2000Andrei/trip-planner/issues/27) | Frontend | P0 | ~500 | Category-coded pins, list-map selection sync, popovers & click-to-drop-pin on `TripMap` |

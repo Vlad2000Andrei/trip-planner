@@ -8,7 +8,7 @@ Before modifying architecture, database schemas, API routes, or major UI views, 
 
 1. [`docs/01-vision-and-requirements.md`](docs/01-vision-and-requirements.md) — Goals, core user workflows, functional/non-functional requirements (`FR-1`–`FR-6`), and v1 vs. v2 scope.
 2. [`docs/02-interfaces-and-ux.md`](docs/02-interfaces-and-ux.md) — Intended views, layout sketches, map behaviors, and mobile companion flows.
-3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-008`).
+3. [`docs/03-architecture-and-stack.md`](docs/03-architecture-and-stack.md) — System architecture, stack rationale, geo/routing abstraction, testing stack, Raspberry Pi 5 hosting layout, and ADRs (`ADR-001`–`ADR-010`).
 4. [`docs/04-data-model-and-api.md`](docs/04-data-model-and-api.md) — SQLite schema, migration policy, domain linking invariants, and `/api/v1` REST contract.
 5. [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) — Current project status, milestone checklists, GitHub issue links, and confirmed setup decisions.
 6. [`docs/requirements/`](docs/requirements/) — Detailed Functional Requirements specs (`FR-00`–`FR-05`) written before RFCs.
@@ -32,21 +32,32 @@ Do not leave docs stale after shipping code.
 
 We never jump straight into coding. Every feature or significant change flows through four disciplined stages:
 
-`Feature Idea → FR-XX → RFC-XXXX → GitHub Issues (#N) → TDD Implementation → Docs & Issue Sync`
+`Feature Idea → FR-XX → RFC-XXXX → Right-Sized Issues (#N) → Feature Branch + Plan → Peer Plan Review (Gemini Hydrogen / mid-tier) → TDD & Thorough Testing → Small PR (≤ 700 LOC) → Fresh Peer Code Review (new Gemini Hydrogen / mid-tier agent) → Final Test & Merge to main`
 
 1. **Functional Requirements (`docs/requirements/FR-XX-*.md`):**  
    Start from [`docs/requirements/TEMPLATE.md`](docs/requirements/TEMPLATE.md). Define user stories, exact behavioral requirements (`FR-XX.1`, …), validation/edge cases, non-goals, and concrete acceptance criteria **before** designing the implementation.
 2. **Technical RFC (`docs/rfcs/RFC-XXXX-*.md`):**  
-   Start from [`docs/rfcs/TEMPLATE.md`](docs/rfcs/TEMPLATE.md). Translate accepted FRs into data model/migration changes, backend modules & API contracts, frontend components/state, trade-offs, a **TDD Test Plan** (unit / component / integration), and a **Ticket Breakdown**.
+   Start from [`docs/rfcs/TEMPLATE.md`](docs/rfcs/TEMPLATE.md). Translate accepted FRs into data model/migration changes, backend modules & API contracts, frontend components/state, trade-offs, a **TDD Test Plan** (unit / component / integration), and a right-sized **Ticket Breakdown** where every ticket fits comfortably inside a small PR.
 3. **GitHub Issues (Jira-Style Tracking on `Vlad2000Andrei/trip-planner`):**  
-   Create milestone-assigned, labeled GitHub Issues from the RFC's Ticket Breakdown (type, area, priority labels). Every ticket must link back to its FR & RFC, list dependencies (`Depends on #X`), and carry Acceptance Criteria + TDD Test Plan checklists. Back-link issue numbers (`#N`) into the RFC and `docs/05-roadmap-and-status.md`.
-4. **TDD Implementation (Red → Green → Refactor):**  
-   Pick up one GitHub Issue at a time and implement it strictly test-first as specified below.
+   Create milestone-assigned, labeled GitHub Issues from the RFC's Ticket Breakdown (type, area, priority labels). Every ticket must link back to its FR & RFC, list dependencies (`Depends on #X`), state its PR size budget, and carry Acceptance Criteria + TDD Test Plan checklists. Back-link issue numbers (`#N`) into the RFC and `docs/05-roadmap-and-status.md`.
+4. **Feature Branch, Peer-Reviewed Plan, TDD & Small PR Merge:**  
+   Pick up one GitHub Issue at a time on a dedicated branch, plan carefully, pass **Peer Plan Review**, implement strictly test-first with thorough testing, open a small PR, pass a **fresh Peer Code Review**, re-test, and merge into `main`.
+
+### Autonomous Agent Development & Peer Review
+- **Reviewer Model Tier:** Spawn a separate **Gemini Hydrogen** agent (`gemini-4-hydrogen-medium` / `gemini-4-hydrogen-high`) when available, or an equivalent mid-tier model (e.g., Claude Sonnet mid-tier) — **not** the top-of-the-line flagship model (e.g., Neon / Opus).
+- **Plan Review (Gate 1):** Before writing code, agree on the final plan (`APPROVED`) with the reviewer agent.
+- **Fresh Code Review (Gate 2):** After TDD implementation, thorough testing, and opening the small PR, spawn a **brand-new** reviewer agent (never reuse the Plan Review agent) to review the PR diff, tests, and docs. Go back-and-forth resolving every valid finding (regression tests first), re-run tests, and iterate until `APPROVED`.
+- **Thorough Testing & Merge:** Merge the PR into `main` only after all automated checks, runtime smoke checks, and the fresh reviewer approve. Escalate to the user only on unresolved deadlock (3 rounds) or explicit hold.
+
+### Branching & Small Pull Request Policy
+- **Never push directly to `main`.** Always branch off fresh `main` (`<type>/issue-<N>-<short-slug>`), open a Pull Request into `main` referencing `Closes #N`, and merge only via PR after thorough testing and fresh peer code review approval.
+- **Strict PR Size Limit:** Every PR must stay **< 1,000 changed lines** (hard cap) and **≤ 700 changed lines** (target), measured excluding auto-generated lockfiles (`Cargo.lock`, `package-lock.json`).
+- **One Issue = One Small PR:** Size every ticket during RFC authoring to fit ≤ 700 LOC (including unit, component, and integration tests); if a branch grows past budget, split into follow-up tickets rather than shipping an oversized PR.
 
 ### Working with GitHub Issues
 - **Check dependencies first:** Before starting `#N`, verify every issue in `Depends on #X` is closed.
 - **One ticket at a time:** Stay strictly within the ticket's Acceptance Criteria. If requirements or technical design must change, update `FR-XX` / `RFC-XXXX` (or open a follow-up issue) rather than silently widening scope.
-- **Commits & closure:** Reference `#N` in commits (`Closes #N` when completed) and update `docs/05-roadmap-and-status.md` and affected `docs/` in the same unit of work.
+- **PRs & closure:** Reference `#N` in commits and `Closes #N` in the PR description (merging the reviewed PR closes `#N`), and update `docs/05-roadmap-and-status.md` and affected `docs/` in the same PR.
 
 ### Repository Workflow Skills (`.agents/skills/`)
 
@@ -57,7 +68,8 @@ Follow the matching repository skill at each stage (automatically discoverable b
 | [`start-feature-requirements`](.agents/skills/start-feature-requirements/SKILL.md) | Starting a new feature or changing user-facing behavior (writes `FR-XX`) |
 | [`write-feature-rfc`](.agents/skills/write-feature-rfc/SKILL.md) | Translating an accepted `FR-XX` into a technical design and TDD plan (`RFC-XXXX`) |
 | [`create-rfc-issues`](.agents/skills/create-rfc-issues/SKILL.md) | Breaking an RFC's Ticket Breakdown into labeled, milestone-assigned GitHub Issues |
-| [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, checking blockers, running strict TDD + quality gates, syncing docs, and closing the issue |
+| [`develop-github-issue`](.agents/skills/develop-github-issue/SKILL.md) | Picking up `#N`, planning, getting plan review, TDD + thorough testing, small PR, fresh code review, and merge |
+| [`peer-review`](.agents/skills/peer-review/SKILL.md) | Running Plan Review (Mode A) or fresh Code Review (Mode B) with a separate **Gemini Hydrogen** (or equivalent mid-tier) agent |
 
 ## Mandatory Development Workflow: Test-Driven Development (TDD)
 
@@ -85,7 +97,8 @@ All application work follows strict **Test-Driven Development (TDD)** so rapid i
 Every unit of work must pass all checks before being considered complete (once code exists):
 - Backend: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`
 - Frontend: `npm test`, `npx tsc --noEmit`
-- Documentation: relevant `docs/` files updated in the same unit of work
+- PR Size: `git diff --shortstat main...HEAD -- ':!**/Cargo.lock' ':!**/package-lock.json'` (target ≤ 700 lines, hard cap < 1,000 lines)
+- Documentation: relevant `docs/` files updated in the same PR
 
 ## Core Technical Guardrails
 

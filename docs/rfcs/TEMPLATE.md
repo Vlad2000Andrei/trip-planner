@@ -45,6 +45,8 @@ Status codes, JSON error envelopes, retry/fallback policies, and edge-case handl
 
 ## Ticket Breakdown
 
-| Ticket | GitHub Issue | Area | Priority | Summary |
-| --- | --- | --- | --- | --- |
-| T1 | TBD | Backend | P0 | … |
+> **PR Size Rule:** Every ticket must fit inside a single reviewable Pull Request (**≤ 700 LOC target**, **< 1,000 LOC hard cap**, including TDD tests and excluding lockfiles).
+
+| Ticket | GitHub Issue | Area | Priority | Est. LOC | Summary |
+| --- | --- | --- | --- | --- | --- |
+| T1 | TBD | Backend | P0 | ~450 | … |
