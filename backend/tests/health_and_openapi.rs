@@ -87,11 +87,27 @@ async fn openapi_and_swagger_ui_serve_expected_spec_url() {
         assert!(html.contains("/api/openapi.json"), "html={html}");
     }
 
-    let (bare_st, _, _) = request(app.router, Method::GET, "/api/docs").await;
-    assert!(
-        bare_st.is_success() || bare_st.is_redirection(),
-        "status={bare_st}"
-    );
+    let bare_resp = app
+        .router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/docs")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bare_st = bare_resp.status();
+    if bare_st.is_redirection() {
+        let loc = bare_resp
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok());
+        assert_eq!(loc, Some("/api/docs/"), "status={bare_st} loc={loc:?}");
+    } else {
+        assert!(bare_st.is_success(), "status={bare_st}");
+    }
     app.db.close().await;
 }
 
@@ -105,6 +121,8 @@ async fn unknown_api_routes_return_json_404_even_with_spa_fallback() {
     for (method, uri) in [
         (Method::GET, "/api"),
         (Method::GET, "/api/"),
+        (Method::GET, "/api/v1"),
+        (Method::GET, "/api/v1/"),
         (Method::GET, "/api/unknown"),
         (Method::GET, "/api/v1/unknown"),
         (Method::POST, "/api/v1/unknown"),

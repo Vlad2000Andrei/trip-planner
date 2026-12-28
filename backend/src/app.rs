@@ -52,12 +52,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", any(api_not_found))
         .nest("/v1", api_v1)
         .route("/openapi.json", get(openapi_json))
-        .merge(SwaggerUi::new("/docs").config(SwaggerConfig::from("/api/openapi.json")))
         .fallback(api_not_found);
 
     let mut router = Router::new()
         .route("/api/", any(api_not_found))
-        .nest("/api", api_router);
+        .nest("/api", api_router)
+        .merge(SwaggerUi::new("/api/docs").config(SwaggerConfig::from("/api/openapi.json")));
 
     if let Some(ref dir) = state.config.static_dir {
         if dir.is_dir() {
