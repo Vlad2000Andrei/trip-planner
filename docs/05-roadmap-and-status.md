@@ -3,7 +3,7 @@
 ## Current Status
 
 - **Active Phase:** **Milestone 1 — Bootstrap & Deploy Skeleton (In Progress)**
-- **Code Written:** Backend SQLite schema (`0001_initial_schema.sql`), WAL/FK pool & DB test harness (`#2`); Axum server, `AppConfig`, unified `AppError` envelope, OpenAPI 3.1 + vendored Swagger UI, `/api/v1/health`, and SPA/API 404 isolation (`#1`); React + TypeScript + Vite + Tailwind CSS frontend scaffold, typed API client, live health indicator, and Vitest/RTL/jsdom test harness with reusable `maplibre-gl` mock (`#3`).
+- **Code Written:** Backend SQLite schema (`0001_initial_schema.sql`), WAL/FK pool & DB test harness (`#2`); Axum server, `AppConfig`, unified `AppError` envelope, OpenAPI 3.1 + vendored Swagger UI, `/api/v1/health`, and SPA/API 404 isolation (`#1`); React + TypeScript + Vite + Tailwind CSS frontend scaffold, typed API client, live health indicator, and Vitest/RTL/jsdom test harness with reusable `maplibre-gl` mock (`#3`); reusable MapLibre GL JS `BaseMap` component with OpenFreeMap vector tiles, navigation controls, resize handling, and error fallback (`#4`).
 - **Tracking Board:** [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) · [GitHub Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) (34 small-PR tickets across 4 milestones).
 - **Target Deployment:** Raspberry Pi 5 (`aarch64`, Docker Hub + WUD, Tailscale Serve `:18083` → `localhost:19094`).
 
@@ -32,7 +32,7 @@
 - [x] [`#2`](https://github.com/Vlad2000Andrei/trip-planner/issues/2) — Create `0001_initial_schema.sql` migration, SQLite WAL/FK pool & ephemeral DB test harness (~500 LOC)
 - [x] [`#1`](https://github.com/Vlad2000Andrei/trip-planner/issues/1) — Scaffold Rust Axum server, config, error envelope, OpenAPI & `/api/v1/health` (~520 LOC, deps: `#2`)
 - [x] [`#3`](https://github.com/Vlad2000Andrei/trip-planner/issues/3) — Scaffold React + TS + Vite + Tailwind + Vitest/RTL/jsdom test harness (~480 LOC)
-- [ ] [`#4`](https://github.com/Vlad2000Andrei/trip-planner/issues/4) — Implement MapLibre GL JS base map component with OpenFreeMap tiles (~300 LOC)
+- [x] [`#4`](https://github.com/Vlad2000Andrei/trip-planner/issues/4) — Implement MapLibre GL JS base map component with OpenFreeMap tiles (~300 LOC)
 - [ ] [`#5`](https://github.com/Vlad2000Andrei/trip-planner/issues/5) — Multi-stage ARM64 Dockerfile, `docker-compose.yml`, Pi `deploy/run.sh` & Tailscale smoke deploy (~220 LOC)
 
 ### Milestone 2 — Trips, Map & Shortlists
