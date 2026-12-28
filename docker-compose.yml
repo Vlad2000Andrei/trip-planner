@@ -1,0 +1,19 @@
+services:
+  trip-planner:
+    build: .
+    image: vlad2000andrei/trip-planner:latest
+    container_name: trip-planner
+    ports:
+      - "19094:19094"
+    volumes:
+      - ./data:/data
+    environment:
+      - HOST=0.0.0.0
+      - PORT=19094
+      - DATABASE_URL=sqlite:///data/trip_planner.db
+      - STATIC_DIR=/app/static
+      - PHOTON_BASE_URL=https://photon.komoot.io
+      - VALHALLA_BASE_URL=https://valhalla1.openstreetmap.de
+      - OSRM_BASE_URL=https://router.project-osrm.org
+      - RUST_LOG=info
+    restart: unless-stopped
