@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{NaiveDate, SecondsFormat, Utc};
+use chrono::{NaiveDate, Utc};
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
@@ -9,6 +9,7 @@ use crate::models::trip::{
     derive_trip_status, plan_day_sync, validate_trip_fields, CreateTripRequest, ExistingDay,
     TripSummary, UpdateTripRequest, ValidatedTripFields,
 };
+use crate::services::now_iso_utc;
 
 const TRIP_SUMMARY_SELECT: &str = "
 SELECT t.id, t.title, t.description, t.start_date, t.end_date,
@@ -37,10 +38,6 @@ struct TripSummaryRow {
     place_count: i64,
     accommodation_count: i64,
     transport_count: i64,
-}
-
-fn now_iso_utc() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 fn parse_db_date(raw: Option<&str>, col: &str) -> Result<Option<NaiveDate>, AppError> {
