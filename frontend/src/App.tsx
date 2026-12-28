@@ -7,6 +7,7 @@ import {
   isAbortError,
   type HealthResponse,
 } from "./api/client";
+import { BaseMap } from "./components/BaseMap";
 
 type HealthState =
   | { kind: "loading" }
@@ -15,17 +16,8 @@ type HealthState =
 
 function WorkspaceShell() {
   return (
-    <section className="flex flex-1 items-center justify-center p-6">
-      <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-        <Compass className="mx-auto mb-3 h-10 w-10 text-sky-600" aria-hidden="true" />
-        <h2 className="text-lg font-semibold text-slate-900">
-          Map Workspace Ready
-        </h2>
-        <p className="mt-2 text-sm text-slate-600">
-          Frontend scaffold and API health checks are active. Interactive map
-          and trip views plug in here next.
-        </p>
-      </div>
+    <section className="relative flex min-h-0 flex-1">
+      <BaseMap className="flex-1" />
     </section>
   );
 }
@@ -59,7 +51,7 @@ export default function App() {
   }, [retryToken]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+    <div className="flex h-dvh flex-col bg-slate-50 text-slate-900">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Compass className="h-6 w-6 text-sky-600" aria-hidden="true" />
@@ -110,7 +102,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex flex-1 flex-col">
+      <main className="flex min-h-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<WorkspaceShell />} />
           <Route path="*" element={<WorkspaceShell />} />
