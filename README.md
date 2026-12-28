@@ -2,8 +2,8 @@
 
 A personal, self-hosted, map-first trip planning tool built to run efficiently on a home **Raspberry Pi 5** and remain accessible both at home on desktop and on mobile over **Tailscale HTTPS** while traveling.
 
-> **Status: Milestone 1 — Bootstrap & Deploy Skeleton (In Progress)**  
-> Backend SQLite schema/pool (`#2`), Axum server with OpenAPI 3.1/Swagger UI and `/api/v1/health` (`#1`), and frontend React + TS + Vite + Tailwind + Vitest/RTL scaffold (`#3`) are implemented. See [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) for current progress.
+> **Status: Milestone 1 — Bootstrap & Deploy Skeleton (Complete)**  
+> Backend SQLite schema/pool (`#2`), Axum server with OpenAPI 3.1/Swagger UI and `/api/v1/health` (`#1`), React + TS + Vite + Tailwind + Vitest/RTL scaffold (`#3`), MapLibre GL JS `BaseMap` (`#4`), and single-container ARM64 Docker + Pi `deploy/run.sh` packaging (`#5`) are complete. See [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) for current progress.
 
 ## Tech Stack
 
@@ -29,3 +29,14 @@ A personal, self-hosted, map-first trip planning tool built to run efficiently o
 | [docs/rfcs/](docs/rfcs/) | Technical RFCs (`RFC-0001`–`RFC-0005`) and template |
 | [.agents/skills/](.agents/skills/) | Repository agent workflow skills (`start-feature-requirements`, `write-feature-rfc`, `create-rfc-issues`, `develop-github-issue`, `peer-review`) |
 | [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) | Jira-style ticket tracking across [Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) |
+
+## Local Docker & Raspberry Pi Deployment
+
+- **Local container test:**
+  ```bash
+  cp .env.example .env
+  docker compose up --build
+  ```
+  Serves the compiled React SPA and Rust API on `http://localhost:19094` with SQLite data persisted in `./data`.
+- **Raspberry Pi 5 (`~/apps/trip_planner/`):**
+  Copy `.env.example` to `~/apps/trip_planner/.env` and `deploy/run.sh` to `~/apps/trip_planner/run.sh`, then run `./run.sh` to pull `vlad2000andrei/trip-planner:latest`, mount `~/apps/trip_planner/data:/data` with WUD auto-update labels, and expose Tailscale HTTPS `:18083` → `localhost:19094`.
