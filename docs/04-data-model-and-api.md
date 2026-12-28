@@ -265,10 +265,10 @@ OpenAPI 3.1 schema is generated automatically from Rust DTOs via `utoipa`:
 | --- | --- | --- |
 | `GET` | `/api/v1/health` | Liveness + SQLite readiness check |
 | `GET` | `/api/v1/trips` | List all trips with summary counts |
-| `POST` | `/api/v1/trips` | Create trip (auto-generates `days` if dates set) |
+| `POST` | `/api/v1/trips` | Create trip (`201`, auto-generates `days` if dates set) |
 | `GET` | `/api/v1/trips/:id` | Get trip details |
-| `PATCH` | `/api/v1/trips/:id` | Update trip (re-syncs `days` when dates change) |
-| `DELETE` | `/api/v1/trips/:id` | Delete trip and cascade child records |
+| `PATCH` | `/api/v1/trips/:id` | Update trip (re-syncs `days` when dates change; `?force=true` overrides `409 DAY_HAS_STOPS`) |
+| `DELETE` | `/api/v1/trips/:id` | Delete trip (`204`) and cascade child records |
 | `GET` | `/api/v1/trips/:id/places` | List shortlist places (filters: `category`, `priority`, `status`, `unscheduled`) |
 | `POST` | `/api/v1/trips/:id/places` | Create shortlist place |
 | `PATCH` | `/api/v1/places/:id` | Update place |
