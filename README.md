@@ -2,8 +2,8 @@
 
 A personal, self-hosted, map-first trip planning tool built to run efficiently on a home **Raspberry Pi 5** and remain accessible both at home on desktop and on mobile over **Tailscale HTTPS** while traveling.
 
-> **Status: Phase 0 — Architecture & Documentation**  
-> No application code has been written yet. This repository currently defines the project vision, interfaces, architecture, data model, API contract, and milestone roadmap.
+> **Status: Milestone 1 — Bootstrap & Deploy Skeleton (In Progress)**  
+> Backend SQLite schema/pool (`#2`) and Axum server with config, error envelope, OpenAPI 3.1/Swagger UI, and `/api/v1/health` (`#1`) are implemented. See [`docs/05-roadmap-and-status.md`](docs/05-roadmap-and-status.md) for current progress.
 
 ## Tech Stack
 

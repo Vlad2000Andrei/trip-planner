@@ -1,0 +1,183 @@
+use std::sync::OnceLock;
+
+use axum::routing::{any, get};
+use axum::{Json, Router};
+use sqlx::SqlitePool;
+use tower_http::compression::CompressionLayer;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
+
+use crate::config::AppConfig;
+use crate::error::{AppError, ErrorBody, ErrorResponse};
+use crate::routes::health::{self, HealthResponse};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: SqlitePool,
+    pub config: AppConfig,
+}
+
+impl AppState {
+    pub fn new(pool: SqlitePool, config: AppConfig) -> Self {
+        Self { pool, config }
+    }
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Trip Planner API",
+        version = env!("CARGO_PKG_VERSION"),
+        description = "Self-hosted map-first trip planner REST API"
+    ),
+    paths(crate::routes::health::health_check),
+    components(schemas(HealthResponse, ErrorResponse, ErrorBody))
+)]
+pub struct ApiDoc;
+
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    static DOC: OnceLock<utoipa::openapi::OpenApi> = OnceLock::new();
+    Json(DOC.get_or_init(ApiDoc::openapi).clone())
+}
+
+async fn api_not_found() -> AppError {
+    AppError::not_found("API endpoint not found")
+}
+
+pub fn build_router(state: AppState) -> Router {
+    let api_v1 = Router::new().route("/health", get(health::health_check));
+    let api_router = Router::new()
+        .route("/", any(api_not_found))
+        .nest("/v1", api_v1)
+        .route("/openapi.json", get(openapi_json))
+        .merge(SwaggerUi::new("/docs").config(SwaggerConfig::from("/api/openapi.json")))
+        .fallback(api_not_found);
+
+    let mut router = Router::new()
+        .route("/api/", any(api_not_found))
+        .nest("/api", api_router);
+
+    if let Some(ref dir) = state.config.static_dir {
+        if dir.is_dir() {
+            let index_path = dir.join("index.html");
+            if !index_path.is_file() {
+                tracing::warn!(index = %index_path.display(), "STATIC_DIR exists but index.html is missing");
+            }
+            router =
+                router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index_path)));
+        } else {
+            tracing::warn!(static_dir = %dir.display(), "STATIC_DIR does not exist or is not a directory; static SPA serving disabled");
+        }
+    }
+
+    router
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+#[cfg(any(test, feature = "test-helpers"))]
+pub mod test_support {
+    use std::path::PathBuf;
+
+    use axum::Router;
+
+    use super::{build_router, AppState};
+    use crate::config::AppConfig;
+    use crate::db::test_support::TestDb;
+
+    pub struct TestApp {
+        pub db: TestDb,
+        pub router: Router,
+    }
+
+    impl TestApp {
+        pub async fn new() -> Self {
+            Self::with_static_dir(None).await
+        }
+
+        pub async fn with_static_dir(static_dir: Option<PathBuf>) -> Self {
+            let db = TestDb::new().await;
+            let config = AppConfig::for_test(db.url().to_owned(), static_dir);
+            let router = build_router(AppState::new(db.pool().clone(), config));
+            Self { db, router }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tempfile::TempDir;
+    use tower::ServiceExt;
+
+    use super::test_support::TestApp;
+
+    async fn send(router: axum::Router, uri: &str) -> (StatusCode, String, String) {
+        let resp = router
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let ct = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        let body = String::from_utf8(
+            resp.into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        (status, ct, body)
+    }
+
+    #[tokio::test]
+    async fn static_dir_serves_assets_manifest_and_spa_fallback() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<html>spa-root</html>").unwrap();
+        std::fs::write(dir.path().join("app.js"), "console.log('ok')").unwrap();
+        std::fs::write(
+            dir.path().join("manifest.webmanifest"),
+            r#"{"name":"Trip Planner"}"#,
+        )
+        .unwrap();
+
+        let app = TestApp::with_static_dir(Some(dir.path().to_path_buf())).await;
+        let (st, ct, body) = send(app.router.clone(), "/app.js").await;
+        assert_eq!((st, body.as_str()), (StatusCode::OK, "console.log('ok')"));
+        assert!(ct.contains("javascript"), "ct={ct}");
+
+        let (st, ct, _) = send(app.router.clone(), "/manifest.webmanifest").await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(ct.contains("application/manifest+json"), "ct={ct}");
+
+        let (st, ct, body) = send(app.router, "/trips/123").await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(ct.contains("text/html") && body.contains("spa-root"));
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn missing_or_unset_static_dir_still_serves_health() {
+        let dir = TempDir::new().unwrap();
+        for static_dir in [Some(dir.path().join("does-not-exist")), None] {
+            let app = TestApp::with_static_dir(static_dir).await;
+            assert_eq!(
+                send(app.router.clone(), "/api/v1/health").await.0,
+                StatusCode::OK
+            );
+            assert_eq!(send(app.router, "/").await.0, StatusCode::NOT_FOUND);
+            app.db.close().await;
+        }
+    }
+}
