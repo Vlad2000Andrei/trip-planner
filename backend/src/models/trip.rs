@@ -158,21 +158,7 @@ pub fn validate_coordinates(
     lat: Option<f64>,
     lng: Option<f64>,
 ) -> Result<Option<(f64, f64)>, AppError> {
-    match (lat, lng) {
-        (None, None) => Ok(None),
-        (Some(la), Some(ln))
-            if la.is_finite()
-                && ln.is_finite()
-                && (-90.0..=90.0).contains(&la)
-                && (-180.0..=180.0).contains(&ln) =>
-        {
-            Ok(Some((la, ln)))
-        }
-        (Some(_), Some(_)) => Err(AppError::validation("invalid center_lat/center_lng range")),
-        _ => Err(AppError::validation(
-            "center_lat and center_lng must be paired",
-        )),
-    }
+    crate::models::validate_coord_pair(lat, lng, "center_lat", "center_lng")
 }
 
 pub fn validate_zoom(zoom: Option<f64>) -> Result<f64, AppError> {
