@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use axum::routing::{any, get};
 use axum::{Json, Router};
@@ -11,21 +11,34 @@ use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
 
 use crate::config::AppConfig;
 use crate::error::{AppError, ErrorBody, ErrorResponse};
+use crate::models::geo::GeoResult;
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
-use crate::routes::trips;
+use crate::routes::{geo, trips};
+use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
     pub config: AppConfig,
+    pub geocoder: Arc<dyn Geocoder>,
 }
 
 impl AppState {
     pub fn new(pool: SqlitePool, config: AppConfig) -> Self {
-        Self { pool, config }
+        let photon = PhotonGeocoder::new(&config.photon_base_url);
+        let geocoder: Arc<dyn Geocoder> = Arc::new(CachedGeocoder::new(pool.clone(), photon));
+        Self::with_geocoder(pool, config, geocoder)
+    }
+
+    pub fn with_geocoder(pool: SqlitePool, config: AppConfig, geocoder: Arc<dyn Geocoder>) -> Self {
+        Self {
+            pool,
+            config,
+            geocoder,
+        }
     }
 }
 
@@ -42,7 +55,8 @@ impl AppState {
         crate::routes::trips::create_trip,
         crate::routes::trips::get_trip,
         crate::routes::trips::update_trip,
-        crate::routes::trips::delete_trip
+        crate::routes::trips::delete_trip,
+        crate::routes::geo::search_places
     ),
     components(schemas(
         HealthResponse,
@@ -52,7 +66,8 @@ impl AppState {
         TripStatus,
         CreateTripRequest,
         UpdateTripRequest,
-        ConflictingDay
+        ConflictingDay,
+        GeoResult
     ))
 )]
 pub struct ApiDoc;
@@ -75,7 +90,8 @@ pub fn build_router(state: AppState) -> Router {
             get(trips::get_trip)
                 .patch(trips::update_trip)
                 .delete(trips::delete_trip),
-        );
+        )
+        .route("/geo/search", get(geo::search_places));
     let api_router = Router::new()
         .route("/", any(api_not_found))
         .nest("/v1", api_v1)
@@ -109,12 +125,14 @@ pub fn build_router(state: AppState) -> Router {
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod test_support {
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     use axum::Router;
 
     use super::{build_router, AppState};
     use crate::config::AppConfig;
     use crate::db::test_support::TestDb;
+    use crate::services::geocoder::Geocoder;
 
     pub struct TestApp {
         pub db: TestDb,
@@ -130,6 +148,21 @@ pub mod test_support {
             let db = TestDb::new().await;
             let config = AppConfig::for_test(db.url().to_owned(), static_dir);
             let router = build_router(AppState::new(db.pool().clone(), config));
+            Self { db, router }
+        }
+
+        pub async fn with_photon_base_url(photon_base_url: impl Into<String>) -> Self {
+            let db = TestDb::new().await;
+            let mut config = AppConfig::for_test(db.url().to_owned(), None);
+            config.photon_base_url = photon_base_url.into();
+            let router = build_router(AppState::new(db.pool().clone(), config));
+            Self { db, router }
+        }
+
+        pub async fn with_geocoder(geocoder: Arc<dyn Geocoder>) -> Self {
+            let db = TestDb::new().await;
+            let config = AppConfig::for_test(db.url().to_owned(), None);
+            let router = build_router(AppState::with_geocoder(db.pool().clone(), config, geocoder));
             Self { db, router }
         }
     }
