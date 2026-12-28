@@ -11,7 +11,11 @@ use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
 
 use crate::config::AppConfig;
 use crate::error::{AppError, ErrorBody, ErrorResponse};
+use crate::models::trip::{
+    ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
+};
 use crate::routes::health::{self, HealthResponse};
+use crate::routes::trips;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -32,8 +36,24 @@ impl AppState {
         version = env!("CARGO_PKG_VERSION"),
         description = "Self-hosted map-first trip planner REST API"
     ),
-    paths(crate::routes::health::health_check),
-    components(schemas(HealthResponse, ErrorResponse, ErrorBody))
+    paths(
+        crate::routes::health::health_check,
+        crate::routes::trips::list_trips,
+        crate::routes::trips::create_trip,
+        crate::routes::trips::get_trip,
+        crate::routes::trips::update_trip,
+        crate::routes::trips::delete_trip
+    ),
+    components(schemas(
+        HealthResponse,
+        ErrorResponse,
+        ErrorBody,
+        TripSummary,
+        TripStatus,
+        CreateTripRequest,
+        UpdateTripRequest,
+        ConflictingDay
+    ))
 )]
 pub struct ApiDoc;
 
@@ -47,7 +67,15 @@ async fn api_not_found() -> AppError {
 }
 
 pub fn build_router(state: AppState) -> Router {
-    let api_v1 = Router::new().route("/health", get(health::health_check));
+    let api_v1 = Router::new()
+        .route("/health", get(health::health_check))
+        .route("/trips", get(trips::list_trips).post(trips::create_trip))
+        .route(
+            "/trips/{id}",
+            get(trips::get_trip)
+                .patch(trips::update_trip)
+                .delete(trips::delete_trip),
+        );
     let api_router = Router::new()
         .route("/", any(api_not_found))
         .nest("/v1", api_v1)
