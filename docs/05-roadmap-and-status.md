@@ -2,8 +2,8 @@
 
 ## Current Status
 
-- **Active Phase:** **Milestone 1 Complete — Ready for Milestone 2 (Trips, Map & Shortlists)**
-- **Code Written:** Backend SQLite schema (`0001_initial_schema.sql`), WAL/FK pool & DB test harness (`#2`); Axum server, `AppConfig`, unified `AppError` envelope, OpenAPI 3.1 + vendored Swagger UI, `/api/v1/health`, and SPA/API 404 isolation (`#1`); React + TypeScript + Vite + Tailwind CSS frontend scaffold, typed API client, live health indicator, and Vitest/RTL/jsdom test harness with reusable `maplibre-gl` mock (`#3`); reusable MapLibre GL JS `BaseMap` component with OpenFreeMap vector tiles, navigation controls, resize handling, and error fallback (`#4`); multi-stage ARM64 `Dockerfile`, `.dockerignore`, `.env.example`, `docker-compose.yml`, and Pi `deploy/run.sh` with Tailscale Serve `:18083` (`#5`).
+- **Active Phase:** **Milestone 2 In Progress — Trips, Map & Shortlists**
+- **Code Written:** Backend SQLite schema (`0001_initial_schema.sql`), WAL/FK pool & DB test harness (`#2`); Axum server, `AppConfig`, unified `AppError` envelope, OpenAPI 3.1 + vendored Swagger UI, `/api/v1/health`, and SPA/API 404 isolation (`#1`); React + TypeScript + Vite + Tailwind CSS frontend scaffold, typed API client, live health indicator, and Vitest/RTL/jsdom test harness with reusable `maplibre-gl` mock (`#3`); reusable MapLibre GL JS `BaseMap` component with OpenFreeMap vector tiles, navigation controls, resize handling, and error fallback (`#4`); multi-stage ARM64 `Dockerfile`, `.dockerignore`, `.env.example`, `docker-compose.yml`, and Pi `deploy/run.sh` with Tailscale Serve `:18083` (`#5`); Trip `utoipa` DTOs & validation helpers, pure `plan_day_sync` date-sync planner, and transactional `trip_service` with single-query summary counts and `409 DAY_HAS_STOPS` / `?force=true` guard (`#6`).
 - **Tracking Board:** [GitHub Issues](https://github.com/Vlad2000Andrei/trip-planner/issues) · [GitHub Milestones](https://github.com/Vlad2000Andrei/trip-planner/milestones) (34 small-PR tickets across 4 milestones).
 - **Target Deployment:** Raspberry Pi 5 (`aarch64`, Docker Hub + WUD, Tailscale Serve `:18083` → `localhost:19094`).
 
@@ -37,7 +37,7 @@
 
 ### Milestone 2 — Trips, Map & Shortlists
 *FRs: [`FR-01`](requirements/FR-01-trips-management.md), [`FR-02`](requirements/FR-02-places-and-shortlists.md) · RFC: [`RFC-0002`](rfcs/RFC-0002-trips-geocoding-and-shortlists.md)*
-- [ ] [`#6`](https://github.com/Vlad2000Andrei/trip-planner/issues/6) — Trip models, date-sync algorithm & transactional trip service (~450 LOC)
+- [x] [`#6`](https://github.com/Vlad2000Andrei/trip-planner/issues/6) — Trip models, date-sync algorithm & transactional trip service (~450 LOC)
 - [ ] [`#23`](https://github.com/Vlad2000Andrei/trip-planner/issues/23) — Trips CRUD REST endpoints (`/api/v1/trips`), OpenAPI & HTTP integration tests (~400 LOC)
 - [ ] [`#7`](https://github.com/Vlad2000Andrei/trip-planner/issues/7) — `Geocoder` trait, Photon client, SQLite `geocode_cache` & `/api/v1/geo/search` (~620 LOC)
 - [ ] [`#8`](https://github.com/Vlad2000Andrei/trip-planner/issues/8) — Place models, validation & Shortlist service with scheduled-day projection (~440 LOC)
