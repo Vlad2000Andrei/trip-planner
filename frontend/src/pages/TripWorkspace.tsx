@@ -1,12 +1,14 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Calendar, Compass, Loader2, MapPin, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calendar, Compass, Loader2, Plus, RefreshCw } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
-import { listPlaces, type Place, type PlaceCategory } from "../api/places";
+import { deletePlace, listPlaces, type Place } from "../api/places";
 import { getTrip, type TripSummary } from "../api/trips";
 import { BaseMap } from "../components/BaseMap";
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "../components/mapConfig";
-import { formatCount, formatTripDateRange } from "../utils/trips";
+import { PlaceFormModal } from "../components/PlaceFormModal";
+import { ShortlistPanel } from "../components/ShortlistPanel";
+import { formatTripDateRange } from "../utils/trips";
 
 export type WorkspaceTab = "day-planner" | "shortlists" | "logistics";
 
@@ -33,13 +35,6 @@ const PLACEHOLDERS: Record<"day-planner" | "logistics", { title: string; milesto
     detail: "Accommodations, transport bookings, and confirmation references arrive in",
   },
 };
-
-const CATEGORY_LABELS: Record<PlaceCategory, string> = {
-  food: "Food", coffee: "Coffee", drinks: "Drinks", activity: "Things to Do", other: "Other",
-};
-
-const formatScheduledBadge = (place: Place) =>
-  place.scheduled_days.length === 0 ? "Unscheduled" : place.scheduled_days.map((d) => `Day ${d.day_number}`).join(", ");
 
 function RetryAlert({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -68,10 +63,11 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [placesLoading, setPlacesLoading] = useState(true);
   const [placesError, setPlacesError] = useState<string | null>(null);
   const [placesReloadToken, setPlacesReloadToken] = useState(0);
-  const [addPlaceHint, setAddPlaceHint] = useState(false);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [placeModal, setPlaceModal] = useState<{ place: Place | null; initialCoords?: { lat: number; lng: number } | null } | null>(null);
   const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
 
-  useEffect(() => { setAddPlaceHint(false); }, [tripId]);
+  useEffect(() => { setSelectedPlaceId(null); setPlaceModal(null); }, [tripId]);
 
   useEffect(() => {
     if (!tripId) {
@@ -129,12 +125,24 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     if (!trip) return;
     if (onAddPlace) { onAddPlace(); return; }
     setActiveTab("shortlists");
-    setAddPlaceHint(true);
+    setPlaceModal({ place: null });
   };
 
-  const mapCenter: [number, number] =
-    trip?.center_lng != null && trip?.center_lat != null ? [trip.center_lng, trip.center_lat] : DEFAULT_MAP_CENTER;
-  const unscheduledCount = places.filter((p) => p.scheduled_days.length === 0).length;
+  const handlePlaceSaved = (saved: Place) => {
+    setPlaces((prev) => (prev.some((p) => p.id === saved.id) ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]));
+    setSelectedPlaceId(saved.id);
+    setPlaceModal(null);
+  };
+
+  const handleDeletePlace = async (place: Place) => {
+    await deletePlace(place.id);
+    setPlaces((prev) => prev.filter((p) => p.id !== place.id));
+    setSelectedPlaceId((cur) => (cur === place.id ? null : cur));
+  };
+
+  const tripCenter =
+    trip?.center_lat != null && trip?.center_lng != null ? { lat: trip.center_lat, lng: trip.center_lng } : null;
+  const mapCenter: [number, number] = tripCenter ? [tripCenter.lng, tripCenter.lat] : DEFAULT_MAP_CENTER;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -156,7 +164,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         </div>
         <button type="button" disabled={!trip} onClick={handleAddPlaceClick} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50">
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          + Add Place
+          Add Place
         </button>
       </header>
 
@@ -213,11 +221,6 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
             {!tripLoading && !tripError && trip && activeTab === "shortlists" && (
               <div className="space-y-3">
-                {addPlaceHint && (
-                  <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-                    Place search &amp; creation modal is wired next in issue #26.
-                  </p>
-                )}
                 {placesLoading && (
                   <div role="status" aria-label="Loading saved places" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />
@@ -228,35 +231,14 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
                   <RetryAlert message={placesError} onRetry={() => setPlacesReloadToken((n) => n + 1)} />
                 )}
                 {!placesLoading && !placesError && (
-                  <>
-                    <div className="flex items-center justify-between text-xs text-slate-600">
-                      <span className="font-medium text-slate-800">{formatCount(places.length, "saved place")}</span>
-                      <span>{formatCount(unscheduledCount, "unscheduled")}</span>
-                    </div>
-                    {places.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-7 text-center">
-                        <MapPin className="mx-auto h-6 w-6 text-slate-400" aria-hidden="true" />
-                        <p className="mt-2 text-xs font-medium text-slate-800">No saved places yet</p>
-                        <p className="mt-1 text-xs text-slate-500">Shortlist filters and Photon place search arrive in #26.</p>
-                      </div>
-                    ) : (
-                      <ul className="space-y-2">
-                        {places.map((place) => (
-                          <li key={place.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-medium text-slate-900">{place.name}</p>
-                              <p className="text-[11px] text-slate-500">
-                                {CATEGORY_LABELS[place.category]}{place.neighborhood ? ` · ${place.neighborhood}` : ""}
-                              </p>
-                            </div>
-                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                              {formatScheduledBadge(place)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
+                  <ShortlistPanel
+                    places={places}
+                    selectedPlaceId={selectedPlaceId}
+                    onSelectPlace={(p) => setSelectedPlaceId(p.id)}
+                    onAddPlace={() => setPlaceModal({ place: null })}
+                    onEditPlace={(p) => setPlaceModal({ place: p })}
+                    onDeletePlace={handleDeletePlace}
+                  />
                 )}
               </div>
             )}
@@ -267,6 +249,18 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           <BaseMap center={mapCenter} zoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM} />
         </div>
       </div>
+
+      {placeModal && trip && (
+        <PlaceFormModal
+          key={placeModal.place?.id ?? "create"}
+          tripId={trip.id}
+          tripCenter={tripCenter}
+          place={placeModal.place}
+          initialCoords={placeModal.initialCoords}
+          onClose={() => setPlaceModal(null)}
+          onSaved={handlePlaceSaved}
+        />
+      )}
     </section>
   );
 }

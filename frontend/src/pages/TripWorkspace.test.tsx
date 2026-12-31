@@ -61,13 +61,13 @@ describe("TripWorkspace", () => {
 
     renderWorkspace("/trips/trip-kyoto", { onAddPlace });
     expect(screen.getByRole("status", { name: /loading trip/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /\+ add place/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /add place/i })).toBeDisabled();
 
     expect(await screen.findByRole("heading", { name: "Kyoto Autumn" })).toBeInTheDocument();
     expect(screen.getByText(/oct 12 – oct 18, 2099/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /back to trips/i })).toHaveAttribute("href", "/");
 
-    const addBtn = screen.getByRole("button", { name: /\+ add place/i });
+    const addBtn = screen.getByRole("button", { name: /add place/i });
     expect(addBtn).toBeEnabled();
     await user.click(addBtn);
     expect(onAddPlace).toHaveBeenCalledTimes(1);
