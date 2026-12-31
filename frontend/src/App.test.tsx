@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { OPENFREEMAP_STYLE_URL } from "./components/mapConfig";
 
+const urlOf = (input: RequestInfo | URL) =>
+  typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
 function renderApp(initialPath = "/") {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
@@ -21,118 +27,99 @@ describe("App", () => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", fetchMock);
   });
-
   afterEach(() => {
     vi.unstubAllGlobals();
     fetchMock.mockReset();
   });
 
-  it("renders header, healthy badge, and BaseMap with OpenFreeMap tiles when /api/v1/health returns 200", async () => {
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({ status: "ok", database: "ok", version: "0.1.0" }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
+  it("renders header, healthy badge, and TripsHome on / when /api/v1/health returns 200", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        urlOf(input) === "/api/v1/trips"
+          ? json([])
+          : json({ status: "ok", database: "ok", version: "0.1.0" }),
       ),
     );
-
-    renderApp();
+    renderApp("/");
 
     expect(screen.getByRole("heading", { name: /trip planner/i })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/checking api/i);
-    expect(
-      screen.getByRole("region", { name: /interactive map/i }),
-    ).toBeInTheDocument();
-    expect(maplibregl.Map).toHaveBeenCalledWith(
-      expect.objectContaining({
-        style: OPENFREEMAP_STYLE_URL,
-      }),
-    );
+    const apiStatus = screen.getByRole("status", { name: /api status/i });
+    expect(apiStatus).toHaveTextContent(/checking api/i);
 
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/api healthy/i);
-    });
-    expect(screen.getByRole("status")).toHaveTextContent("v0.1.0");
+    await waitFor(() => expect(apiStatus).toHaveTextContent(/api healthy/i));
+    expect(apiStatus).toHaveTextContent("v0.1.0");
+    expect(await screen.findByRole("heading", { name: /no trips yet/i })).toBeInTheDocument();
+  });
+
+  it("renders TripWorkspace with BaseMap and OpenFreeMap tiles on /trips/:tripId", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        urlOf(input) === "/api/v1/trips/trip-42"
+          ? json({ id: "trip-42", title: "Tokyo Winter", description: null, start_date: "2099-01-10", end_date: "2099-01-15", center_lat: 35.6762, center_lng: 139.6503, default_zoom: 12, status: "upcoming", day_count: 6, place_count: 0, accommodation_count: 0, transport_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" })
+          : json({ status: "ok", database: "ok", version: "0.1.0" }),
+      ),
+    );
+    renderApp("/trips/trip-42");
+
+    expect(screen.getByRole("region", { name: /interactive map/i })).toBeInTheDocument();
+    expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ style: OPENFREEMAP_STYLE_URL }));
+    expect(await screen.findByRole("heading", { name: /tokyo winter/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /back to trips/i })).toHaveAttribute("href", "/");
   });
 
   it("renders degraded badge when /api/v1/health returns 503 error envelope", async () => {
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: {
-            code: "SERVICE_UNAVAILABLE",
-            message: "Database is unavailable",
-          },
-        }),
-        { status: 503, headers: { "Content-Type": "application/json" } },
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        urlOf(input) === "/api/v1/trips"
+          ? json([])
+          : json({ error: { code: "SERVICE_UNAVAILABLE", message: "Database is unavailable" } }, 503),
       ),
     );
-
     renderApp();
 
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/api unavailable/i);
-    });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /database is unavailable/i,
-    );
+    const apiStatus = screen.getByRole("status", { name: /api status/i });
+    await waitFor(() => expect(apiStatus).toHaveTextContent(/api unavailable/i));
+    expect(apiStatus).toHaveTextContent(/database is unavailable/i);
   });
 
   it("renders unavailable badge on network error and retries on click", async () => {
     const user = userEvent.setup();
-    fetchMock
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ status: "ok", database: "ok", version: "0.1.0" }),
-          { status: 200 },
-        ),
-      );
-
+    let healthCalls = 0;
+    fetchMock.mockImplementation((input) => {
+      if (urlOf(input) === "/api/v1/trips") return Promise.resolve(json([]));
+      healthCalls += 1;
+      return healthCalls === 1
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
+    });
     renderApp();
 
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/api unavailable/i);
-    });
-
+    const apiStatus = screen.getByRole("status", { name: /api status/i });
+    await waitFor(() => expect(apiStatus).toHaveTextContent(/api unavailable/i));
     await user.click(screen.getByRole("button", { name: /retry/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/api healthy/i);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(apiStatus).toHaveTextContent(/api healthy/i));
+    expect(healthCalls).toBe(2);
   });
 
   it("aborts in-flight health request cleanly on unmount", () => {
-    let capturedSignal: AbortSignal | undefined;
-    fetchMock.mockImplementation((_input, init) => {
-      capturedSignal = init?.signal ?? undefined;
+    let healthSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((input, init) => {
+      if (urlOf(input) === "/api/v1/health") healthSignal = init?.signal ?? undefined;
       return new Promise<Response>(() => {});
     });
-
     const { unmount } = renderApp();
-    expect(capturedSignal?.aborted).toBe(false);
-
+    expect(healthSignal?.aborted).toBe(false);
     unmount();
-    expect(capturedSignal?.aborted).toBe(true);
+    expect(healthSignal?.aborted).toBe(true);
   });
 
   it("provides a working reusable maplibre-gl mock in test setup", async () => {
-    const maplibregl = await vi.importMock<{
-      Map: ReturnType<typeof vi.fn>;
-      NavigationControl: ReturnType<typeof vi.fn>;
-    }>("maplibre-gl");
-    const container = document.createElement("div");
-    const map = new maplibregl.Map({
-      container,
-      style: "https://tiles.openfreemap.org/styles/liberty",
-      center: [0, 0],
-      zoom: 2,
-    });
-    const nav = new maplibregl.NavigationControl();
+    const mockedMaplibre = await vi.importMock<{ Map: ReturnType<typeof vi.fn>; NavigationControl: ReturnType<typeof vi.fn> }>("maplibre-gl");
+    const map = new mockedMaplibre.Map({ container: document.createElement("div"), style: OPENFREEMAP_STYLE_URL, center: [0, 0], zoom: 2 });
+    const nav = new mockedMaplibre.NavigationControl();
     map.addControl(nav);
     map.remove();
-
-    expect(maplibregl.Map).toHaveBeenCalled();
+    expect(mockedMaplibre.Map).toHaveBeenCalled();
     expect(map.addControl).toHaveBeenCalledWith(nav);
     expect(map.remove).toHaveBeenCalled();
   });

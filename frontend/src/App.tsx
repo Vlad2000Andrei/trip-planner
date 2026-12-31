@@ -1,26 +1,19 @@
 import { useEffect, useState } from "react";
-import { Route, Routes } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Compass, Loader2, RefreshCw } from "lucide-react";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import {
   ApiError,
   getHealth,
   isAbortError,
   type HealthResponse,
 } from "./api/client";
-import { BaseMap } from "./components/BaseMap";
+import { TripsHome } from "./pages/TripsHome";
+import { TripWorkspace } from "./pages/TripWorkspace";
 
 type HealthState =
   | { kind: "loading" }
   | { kind: "healthy"; data: HealthResponse }
   | { kind: "error"; message: string };
-
-function WorkspaceShell() {
-  return (
-    <section className="relative flex min-h-0 flex-1">
-      <BaseMap className="flex-1" />
-    </section>
-  );
-}
 
 export default function App() {
   const [health, setHealth] = useState<HealthState>({ kind: "loading" });
@@ -53,16 +46,17 @@ export default function App() {
   return (
     <div className="flex h-dvh flex-col bg-slate-50 text-slate-900">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 shadow-xs">
-        <div className="flex items-center gap-2.5">
+        <Link to="/" className="flex items-center gap-2.5 hover:opacity-85">
           <Compass className="h-6 w-6 text-sky-600" aria-hidden="true" />
           <h1 className="text-lg font-semibold tracking-tight text-slate-900">
             Trip Planner
           </h1>
-        </div>
+        </Link>
 
         <div
           role="status"
           aria-live="polite"
+          aria-label="API status"
           className="flex items-center gap-2 text-sm"
         >
           {health.kind === "loading" && (
@@ -104,8 +98,9 @@ export default function App() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <Routes>
-          <Route path="/" element={<WorkspaceShell />} />
-          <Route path="*" element={<WorkspaceShell />} />
+          <Route path="/" element={<TripsHome />} />
+          <Route path="/trips/:tripId" element={<TripWorkspace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>
