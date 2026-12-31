@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::error::AppError;
+use crate::models::{deserialize_nullable_option, normalize_optional_text};
 
 pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_TRIP_DAYS: i64 = 365;
@@ -46,14 +47,6 @@ pub struct CreateTripRequest {
     pub center_lat: Option<f64>,
     pub center_lng: Option<f64>,
     pub default_zoom: Option<f64>,
-}
-
-fn deserialize_nullable_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Ok(Some(Option::<T>::deserialize(deserializer)?))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ToSchema)]
@@ -128,10 +121,6 @@ pub fn validate_title(raw: &str) -> Result<String, AppError> {
     Ok(t.to_owned())
 }
 
-pub fn normalize_description(raw: Option<String>) -> Option<String> {
-    raw.and_then(|s| (!s.trim().is_empty()).then(|| s.trim().to_owned()))
-}
-
 pub fn validate_date_range(
     start: Option<&str>,
     end: Option<&str>,
@@ -180,7 +169,7 @@ pub fn validate_trip_fields(
 ) -> Result<ValidatedTripFields, AppError> {
     Ok(ValidatedTripFields {
         title: validate_title(title)?,
-        description: normalize_description(description),
+        description: normalize_optional_text(description),
         date_range: validate_date_range(start_date, end_date)?,
         center: validate_coordinates(center_lat, center_lng)?,
         default_zoom: validate_zoom(default_zoom)?,
