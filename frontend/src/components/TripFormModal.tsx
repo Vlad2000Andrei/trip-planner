@@ -48,7 +48,20 @@ export function TripFormModal({ trip, onClose, onSaved }: TripFormModalProps) {
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const skipSearchQueryRef = useRef<string | null>(null);
+  const searchTimerRef = useRef<number | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPendingSearch = () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
+    setIsSearching(false);
+  };
 
   useEffect(() => {
     setValues(tripToFormValues(trip));
@@ -57,28 +70,28 @@ export function TripFormModal({ trip, onClose, onSaved }: TripFormModalProps) {
     setConflict(null);
   }, [trip]);
 
+  useEffect(() => cancelPendingSearch, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape" && !isSubmitting) onClose(); };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isSubmitting, onClose]);
 
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (skipSearchQueryRef.current !== null) {
-      const skipped = skipSearchQueryRef.current.trim();
-      skipSearchQueryRef.current = null;
-      if (q === skipped) return;
-    }
+  const handleSearchChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    cancelPendingSearch();
+    const q = nextQuery.trim();
     if (q.length < 2) {
       setSearchResults([]);
       setSearchError(null);
       setHasSearched(false);
-      setIsSearching(false);
       return;
     }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
+    searchAbortRef.current = controller;
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
       setIsSearching(true);
       setSearchError(null);
       searchGeo({ q, limit: 6 }, controller.signal)
@@ -93,8 +106,7 @@ export function TripFormModal({ trip, onClose, onSaved }: TripFormModalProps) {
           setIsSearching(false);
         });
     }, 300);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [searchQuery]);
+  };
 
   const updateField = (field: TripFormField, value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -103,7 +115,7 @@ export function TripFormModal({ trip, onClose, onSaved }: TripFormModalProps) {
   };
 
   const handleSelectPlace = (place: GeoResult) => {
-    skipSearchQueryRef.current = place.name;
+    cancelPendingSearch();
     setSearchQuery(place.name);
     setSearchResults([]);
     setHasSearched(false);
@@ -187,8 +199,8 @@ export function TripFormModal({ trip, onClose, onSaved }: TripFormModalProps) {
             <label htmlFor="trip-destination-search" className="block text-sm font-medium text-slate-700">Destination search</label>
             <div className="relative mt-1">
               <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
-              <input id="trip-destination-search" type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search city or region to prefill map center" className="block w-full rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-8 text-sm text-slate-900 focus:border-sky-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500/20" />
-              {isSearching && <Loader2 className="absolute top-2.5 right-2.5 h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />}
+              <input id="trip-destination-search" type="text" value={searchQuery} onChange={(e) => handleSearchChange(e.target.value)} placeholder="Search city or region to prefill map center" className="block w-full rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-8 text-sm text-slate-900 focus:border-sky-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500/20" />
+              {isSearching && <Loader2 aria-label="Searching destinations" className="absolute top-2.5 right-2.5 h-4 w-4 animate-spin text-sky-600" />}
             </div>
             {searchError && <p className="mt-1.5 text-xs text-amber-700">{searchError}</p>}
             {!searchError && hasSearched && searchResults.length === 0 && <p className="mt-1.5 text-xs text-slate-500">No matching places found.</p>}

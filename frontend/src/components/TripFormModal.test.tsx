@@ -161,4 +161,38 @@ describe("TripFormModal", () => {
     resolveSave(json(existingTrip));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
+
+  it("cancels pending debounce on exact-match selection and clears loading spinner if in-flight search is aborted on selection", async () => {
+    vi.useFakeTimers();
+    let thirdSignal: AbortSignal | undefined;
+    fetchMock
+      .mockResolvedValueOnce(json([kyotoGeo]))
+      .mockResolvedValueOnce(json([kyotoGeo]))
+      .mockImplementationOnce((_u, init) => {
+        thirdSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      });
+
+    render(<TripFormModal onClose={vi.fn()} onSaved={vi.fn()} />);
+    const searchInput = screen.getByLabelText(/destination search/i);
+
+    fireEvent.change(searchInput, { target: { value: "Ky" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    fireEvent.change(searchInput, { target: { value: "Kyoto" } });
+    fireEvent.click(screen.getByRole("option", { name: /kyoto/i }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "Ky" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    fireEvent.change(searchInput, { target: { value: "Kyo" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText(/searching destinations/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /kyoto/i }));
+    expect(thirdSignal?.aborted).toBe(true);
+    expect(screen.queryByLabelText(/searching destinations/i)).not.toBeInTheDocument();
+  });
 });

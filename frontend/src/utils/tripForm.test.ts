@@ -44,6 +44,7 @@ describe("tripForm helpers", () => {
     expect(validateTripForm(base({ centerLat: "   ", centerLng: "  ", defaultZoom: "  " })).payload).toMatchObject({ center_lat: null, center_lng: null, default_zoom: 12 });
     expect(validateTripForm(base({ centerLat: "0", centerLng: "0", defaultZoom: "1" })).payload).toMatchObject({ center_lat: 0, center_lng: 0, default_zoom: 1 });
     expect(validateTripForm(base({ centerLat: "35.0" })).errors.centerLng).toBeDefined();
+    expect(validateTripForm(base({ centerLat: "abc" })).errors).toMatchObject({ centerLat: expect.any(String), centerLng: expect.any(String) });
     expect(validateTripForm(base({ centerLng: "135.0" })).errors.centerLat).toBeDefined();
     expect(validateTripForm(base({ centerLat: "90.1", centerLng: "0" })).errors.centerLat).toBeDefined();
     expect(validateTripForm(base({ centerLat: "0", centerLng: "-180.1" })).errors.centerLng).toBeDefined();

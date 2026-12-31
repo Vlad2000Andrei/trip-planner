@@ -69,12 +69,12 @@ export function validateTripForm(values: TripFormValues): { errors: TripFormErro
   const [lat, lng] = [parseOptionalNumber(values.centerLat), parseOptionalNumber(values.centerLng)];
   let centerLat: number | null = null;
   let centerLng: number | null = null;
+  if (lat !== null && (Number.isNaN(lat) || lat < -90 || lat > 90)) errors.centerLat = "Latitude must be between -90 and 90.";
+  if (lng !== null && (Number.isNaN(lng) || lng < -180 || lng > 180)) errors.centerLng = "Longitude must be between -180 and 180.";
   if ((lat === null) !== (lng === null)) {
     errors[lat === null ? "centerLat" : "centerLng"] = "Both latitude and longitude are required, or leave both blank.";
-  } else if (lat !== null && lng !== null) {
-    if (Number.isNaN(lat) || lat < -90 || lat > 90) errors.centerLat = "Latitude must be between -90 and 90.";
-    if (Number.isNaN(lng) || lng < -180 || lng > 180) errors.centerLng = "Longitude must be between -180 and 180.";
-    if (!errors.centerLat && !errors.centerLng) [centerLat, centerLng] = [lat, lng];
+  } else if (lat !== null && lng !== null && !errors.centerLat && !errors.centerLng) {
+    [centerLat, centerLng] = [lat, lng];
   }
 
   const zoom = parseOptionalNumber(values.defaultZoom);
