@@ -56,6 +56,7 @@ describe("Trips Home -> Trip Workspace integration", () => {
       if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
       if (url === "/api/v1/trips") return Promise.resolve(json([kyotoTrip]));
       if (url === `/api/v1/trips/${kyotoTrip.id}`) return Promise.resolve(json(kyotoTrip));
+      if (url === `/api/v1/trips/${kyotoTrip.id}/places`) return Promise.resolve(json([]));
       return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
     });
 

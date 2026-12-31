@@ -52,13 +52,16 @@ describe("App", () => {
   });
 
   it("renders TripWorkspace with BaseMap and OpenFreeMap tiles on /trips/:tripId", async () => {
-    fetchMock.mockImplementation((input) =>
-      Promise.resolve(
-        urlOf(input) === "/api/v1/trips/trip-42"
-          ? json({ id: "trip-42", title: "Tokyo Winter", description: null, start_date: "2099-01-10", end_date: "2099-01-15", center_lat: 35.6762, center_lng: 139.6503, default_zoom: 12, status: "upcoming", day_count: 6, place_count: 0, accommodation_count: 0, transport_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" })
-          : json({ status: "ok", database: "ok", version: "0.1.0" }),
-      ),
-    );
+    fetchMock.mockImplementation((input) => {
+      const url = urlOf(input);
+      if (url === "/api/v1/trips/trip-42") {
+        return Promise.resolve(
+          json({ id: "trip-42", title: "Tokyo Winter", description: null, start_date: "2099-01-10", end_date: "2099-01-15", center_lat: 35.6762, center_lng: 139.6503, default_zoom: 12, status: "upcoming", day_count: 6, place_count: 0, accommodation_count: 0, transport_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }),
+        );
+      }
+      if (url === "/api/v1/trips/trip-42/places") return Promise.resolve(json([]));
+      return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
+    });
     renderApp("/trips/trip-42");
 
     expect(screen.getByRole("region", { name: /interactive map/i })).toBeInTheDocument();
