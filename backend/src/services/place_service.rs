@@ -295,12 +295,12 @@ mod tests {
     }
 
     async fn setup_trip(p: &SqlitePool) -> (String, Vec<String>) {
-        let tr = CreateTripRequest {
+        let mut tr = CreateTripRequest {
             title: "Kyoto".into(),
-            start_date: Some("2026-10-12".into()),
-            end_date: Some("2026-10-14".into()),
             ..Default::default()
         };
+        tr.start_date = Some("2026-10-12".into());
+        tr.end_date = Some("2026-10-14".into());
         let trip = trip_service::create_trip(p, tr).await.unwrap();
         let q = "SELECT id FROM days WHERE trip_id = ?1 ORDER BY date ASC";
         let days = sqlx::query_scalar(q)
@@ -340,19 +340,27 @@ mod tests {
     }
 
     async fn list_q(p: &SqlitePool, tid: &str, q: &str) -> Vec<Place> {
-        let f = PlaceFilter {
-            q: Some(q.into()),
-            ..Default::default()
-        };
-        list_f(p, tid, f).await
+        list_f(
+            p,
+            tid,
+            PlaceFilter {
+                q: Some(q.into()),
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     async fn list_u(p: &SqlitePool, tid: &str, u: bool) -> Vec<Place> {
-        let f = PlaceFilter {
-            unscheduled: Some(u),
-            ..Default::default()
-        };
-        list_f(p, tid, f).await
+        list_f(
+            p,
+            tid,
+            PlaceFilter {
+                unscheduled: Some(u),
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     async fn cnt(p: &SqlitePool, sql: &str, arg: Option<&str>) -> i64 {
@@ -374,10 +382,8 @@ mod tests {
     async fn component_create_get_and_validation_errors() {
         let db = TestDb::new().await;
         let p = db.pool();
-        assert!(is_nf(
-            create_place(p, "no", req("S", PlaceCategory::Food)).await
-        ));
-        assert!(is_nf(get_place(p, "no").await));
+        let r_nf = create_place(p, "no", req("S", PlaceCategory::Food)).await;
+        assert!(is_nf(r_nf) && is_nf(get_place(p, "no").await));
 
         let (tid, _) = setup_trip(p).await;
         let mut bad_u = req("B", PlaceCategory::Food);
@@ -495,12 +501,8 @@ mod tests {
             .execute(p)
             .await
             .unwrap();
-        assert!(get_place(p, &nishiki.id)
-            .await
-            .unwrap()
-            .scheduled_days
-            .is_empty());
-        assert_eq!(list_u(p, &tid, true).await.len(), 3);
+        let after = get_place(p, &nishiki.id).await.unwrap();
+        assert!(after.scheduled_days.is_empty() && list_u(p, &tid, true).await.len() == 3);
         db.close().await;
     }
 
@@ -508,10 +510,8 @@ mod tests {
     async fn component_partial_patch_and_cascade_delete() {
         let db = TestDb::new().await;
         let p = db.pool();
-        assert!(is_nf(
-            update_place(p, "no", UpdatePlaceRequest::default()).await
-        ));
-        assert!(is_nf(delete_place(p, "no").await));
+        let m_up = update_place(p, "no", UpdatePlaceRequest::default()).await;
+        assert!(is_nf(m_up) && is_nf(delete_place(p, "no").await));
 
         let (tid, days) = setup_trip(p).await;
         let place = add(p, &tid, "Gion Ramen", PlaceCategory::Food, |r| {
@@ -542,9 +542,8 @@ mod tests {
         };
         let pt = update_place(p, &place.id, patch).await.unwrap();
         assert!(pt.name == "Gion Ramen" && pt.status == PlaceStatus::Visited);
-        assert!(
-            pt.lat == 35.003 && pt.lng == place.lng && pt.address.as_deref() == Some("123 Main")
-        );
+        assert!(pt.lat == 35.003 && pt.lng == place.lng);
+        assert_eq!(pt.address.as_deref(), Some("123 Main"));
         assert!(pt.url.is_none() && pt.estimated_duration_min.is_none() && pt.notes.is_none());
         assert!(pt.tags == ["Ramen", "late"] && pt.scheduled_days.len() == 1);
         assert_eq!(pt.scheduled_days[0].day_number, 2);
@@ -552,15 +551,8 @@ mod tests {
         delete_place(p, &place.id).await.unwrap();
         assert!(is_nf(get_place(p, &place.id).await));
         assert_eq!(cnt(p, "SELECT COUNT(*) FROM day_stops", None).await, 0);
-        assert_eq!(
-            cnt(
-                p,
-                "SELECT COUNT(*) FROM days WHERE trip_id = ?1",
-                Some(&tid)
-            )
-            .await,
-            3
-        );
+        let d_sql = "SELECT COUNT(*) FROM days WHERE trip_id = ?1";
+        assert_eq!(cnt(p, d_sql, Some(&tid)).await, 3);
 
         let p2 = add(p, &tid, "Temp", PlaceCategory::Other, |_| {}).await;
         let bad_tags = "UPDATE places SET tags = '{bad-json' WHERE id = ?1";

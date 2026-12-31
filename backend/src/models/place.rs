@@ -313,47 +313,31 @@ mod tests {
         }
 
         assert_eq!(validate_place_coords(-90.0, 180.0).unwrap(), (-90.0, 180.0));
-        let bad_coords = [
-            (-90.1, 0.0),
-            (90.1, 0.0),
-            (0.0, -180.1),
-            (0.0, 180.1),
-            (f64::NAN, 0.0),
-            (0.0, f64::INFINITY),
-        ];
-        for (la, ln) in bad_coords {
+        for (la, ln) in [(-90.1, 0.0), (90.1, 0.0), (0.0, -180.1), (0.0, 180.1)] {
             assert!(is_val(validate_place_coords(la, ln)));
         }
+        assert!(is_val(validate_place_coords(f64::NAN, 0.0)));
+        assert!(is_val(validate_place_coords(0.0, f64::INFINITY)));
 
         assert_eq!(validate_place_url(None).unwrap(), None);
         let u1 = validate_place_url(Some("  https://example.com/m?a=1  ".into())).unwrap();
         let u2 = validate_place_url(Some("http://localhost:8080/s".into())).unwrap();
-        assert_eq!(
-            (u1.as_deref(), u2.as_deref()),
-            (
-                Some("https://example.com/m?a=1"),
-                Some("http://localhost:8080/s")
-            )
-        );
-        let bad_urls = [
-            "",
-            "   ",
-            "example.com",
-            "/rel",
-            "ftp://a.com",
+        assert!(u1.as_deref() == Some("https://example.com/m?a=1"));
+        assert!(u2.as_deref() == Some("http://localhost:8080/s"));
+        for bad in ["", "   ", "example.com", "/rel", "ftp://a.com"] {
+            assert!(is_val(validate_place_url(Some(bad.into()))));
+        }
+        for bad in [
             "javascript:alert(1)",
             "https://",
             "https://u:p@a.com",
             "http://u@a.com",
-        ];
-        for bad in bad_urls {
-            assert!(is_val(validate_place_url(Some(bad.into()))), "url={bad:?}");
+        ] {
+            assert!(is_val(validate_place_url(Some(bad.into()))));
         }
 
-        assert!(
-            validate_duration_min(None).unwrap().is_none()
-                && validate_duration_min(Some(1)).unwrap() == Some(1)
-        );
+        assert!(validate_duration_min(None).unwrap().is_none());
+        assert_eq!(validate_duration_min(Some(1)).unwrap(), Some(1));
         for bad in [0, -1, -120] {
             assert!(is_val(validate_duration_min(Some(bad))));
         }
