@@ -3,6 +3,7 @@ import { AlertTriangle, Calendar, Compass, Loader2, MapPin, Plus, RefreshCw, Tra
 import { Link } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
 import { deleteTrip, listTrips, type TripStatus, type TripSummary } from "../api/trips";
+import { TripFormModal } from "../components/TripFormModal";
 import { formatCount, formatTripDateRange, groupTripsByStatus } from "../utils/trips";
 
 export interface TripsHomeProps {
@@ -24,7 +25,7 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
   const [pendingDelete, setPendingDelete] = useState<TripSummary | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [createNotice, setCreateNotice] = useState(false);
+  const [modalState, setModalState] = useState<{ trip: TripSummary | null } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,7 +59,12 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pendingDelete, isDeleting]);
 
-  const handleCreateClick = () => (onCreateTrip ? onCreateTrip() : setCreateNotice(true));
+  const handleCreateClick = () => (onCreateTrip ? onCreateTrip() : setModalState({ trip: null }));
+  const handleEditClick = (trip: TripSummary) => (onEditTrip ? onEditTrip(trip) : setModalState({ trip }));
+  const handleTripSaved = (saved: TripSummary) => {
+    setTrips((prev) => (prev.some((t) => t.id === saved.id) ? prev.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev]));
+    setModalState(null);
+  };
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete || isDeleting) return;
@@ -90,13 +96,6 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
             New trip
           </button>
         </div>
-
-        {createNotice && (
-          <div role="status" aria-label="Trip creation notice" className="mb-6 flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-            <span>Trip creation &amp; edit modal is scheduled in #25.</span>
-            <button type="button" onClick={() => setCreateNotice(false)} className="text-xs font-medium text-sky-700 hover:underline">Dismiss</button>
-          </div>
-        )}
 
         {loading && (
           <div role="status" aria-label="Loading trips" className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-16 text-sm text-slate-600">
@@ -158,7 +157,7 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
                               <span className="rounded-md bg-slate-100 px-2 py-0.5">{formatCount(trip.transport_count, "transport")}</span>
                             </div>
                             <div className="mt-3 flex items-center justify-end gap-2">
-                              {onEditTrip && <button type="button" onClick={() => onEditTrip(trip)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>}
+                              <button type="button" aria-label={`Edit ${trip.title}`} onClick={() => handleEditClick(trip)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
                               <button type="button" aria-label={`Delete ${trip.title}`} onClick={() => { setDeleteError(null); setPendingDelete(trip); }} className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50">
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Delete
                               </button>
@@ -187,6 +186,14 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
             </div>
           </div>
         </div>
+      )}
+      {modalState && (
+        <TripFormModal
+          key={modalState.trip?.id ?? "create"}
+          trip={modalState.trip}
+          onClose={() => setModalState(null)}
+          onSaved={handleTripSaved}
+        />
       )}
     </div>
   );

@@ -13,7 +13,7 @@ The entry point lists all trips cleanly without cluttering the screen with plann
   - **Draft** (missing dates or explicitly unscheduled)
   - **Past** (`end_date` in the past)
 - **Trip Cards:** Title, destination/date range, day count, counts of shortlisted spots and bookings, and a single click to open the Trip Workspace.
-- **Create Trip Modal:** Title, optional description, date range, and a destination search input (powered by Photon geocoding) that automatically sets the trip's `center_lat` / `center_lng` so future place searches and the initial map viewport are immediately centered on the destination.
+- **Create/Edit Trip Modal:** Title, optional description, date range, and a debounced destination search input (powered by Photon geocoding) that automatically sets the trip's `center_lat` / `center_lng` so future place searches and the initial map viewport are immediately centered on the destination. Shrinking dates over days that already have scheduled stops prompts a `409 DAY_HAS_STOPS` confirmation listing affected dates before retrying with `force=true`.
 
 ---
 
