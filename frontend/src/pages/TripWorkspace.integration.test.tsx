@@ -103,7 +103,7 @@ describe("TripWorkspace route integration", () => {
 
     expect(await screen.findByText("Kurasu Kyoto")).toBeInTheDocument();
     const mapInstance = vi.mocked(maplibregl.Map).mock.results[0]!.value;
-    const pinEl = vi.mocked(maplibregl.Marker).mock.results[0]!.value.getElement() as HTMLElement;
+    const pinEl = vi.mocked(maplibregl.Marker).mock.results[0]!.value.getElement().querySelector("button")!;
     const card = screen.getByText("Kurasu Kyoto").closest("li")!;
 
     fireEvent.mouseEnter(card);

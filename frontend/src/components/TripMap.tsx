@@ -24,15 +24,17 @@ export interface TripMapProps {
 
 interface MarkerEntry {
   marker: maplibregl.Marker;
-  element: HTMLButtonElement;
+  wrapper: HTMLDivElement;
+  button: HTMLButtonElement;
   path: SVGPathElement;
   place: Place;
   category: PlaceCategory;
   name: string;
 }
 
-function buildPinElement(place: Place): { element: HTMLButtonElement; path: SVGPathElement } {
+function buildPinElement(place: Place): { wrapper: HTMLDivElement; button: HTMLButtonElement; path: SVGPathElement } {
   const style = getCategoryPinStyle(place.category);
+  const wrapper = document.createElement("div");
   const btn = document.createElement("button");
   btn.type = "button";
   btn.dataset.placeId = place.id;
@@ -55,7 +57,8 @@ function buildPinElement(place: Place): { element: HTMLButtonElement; path: SVGP
   path.setAttribute("d", style.svgPath);
   svg.appendChild(path);
   btn.appendChild(svg);
-  return { element: btn, path };
+  wrapper.appendChild(btn);
+  return { wrapper, button: btn, path };
 }
 
 export function TripMap({
@@ -87,12 +90,7 @@ export function TripMap({
   }, [map, places]);
 
   useEffect(() => {
-    if (!map) {
-      markersRef.current.forEach((entry) => entry.marker.remove());
-      markersRef.current.clear();
-      fittedKeyRef.current = null;
-      return;
-    }
+    if (!map) return;
 
     const currentIds = new Set(places.map((p) => p.id));
     for (const [id, entry] of markersRef.current.entries()) {
@@ -111,26 +109,26 @@ export function TripMap({
           const style = getCategoryPinStyle(place.category);
           existing.category = place.category;
           existing.name = place.name;
-          existing.element.dataset.category = place.category;
-          existing.element.style.backgroundColor = style.color;
-          existing.element.setAttribute("aria-label", `${place.name} (${style.label})`);
+          existing.button.dataset.category = place.category;
+          existing.button.style.backgroundColor = style.color;
+          existing.button.setAttribute("aria-label", `${place.name} (${style.label})`);
           existing.path.setAttribute("d", style.svgPath);
         }
         continue;
       }
 
-      const { element, path } = buildPinElement(place);
+      const { wrapper, button, path } = buildPinElement(place);
       const entry: MarkerEntry = {
-        marker: new maplibregl.Marker({ element }).setLngLat([place.lng, place.lat]).addTo(map),
-        element, path, place, category: place.category, name: place.name,
+        marker: new maplibregl.Marker({ element: wrapper }).setLngLat([place.lng, place.lat]).addTo(map),
+        wrapper, button, path, place, category: place.category, name: place.name,
       };
-      element.addEventListener("click", (e) => {
+      button.addEventListener("click", (e) => {
         e.stopPropagation();
         onSelectRef.current?.(entry.place);
         setPopoverPlaceId(entry.place.id);
       });
-      element.addEventListener("mouseenter", () => onHoverRef.current?.(entry.place.id));
-      element.addEventListener("mouseleave", () => onHoverRef.current?.(null));
+      button.addEventListener("mouseenter", () => onHoverRef.current?.(entry.place.id));
+      button.addEventListener("mouseleave", () => onHoverRef.current?.(null));
       markersRef.current.set(place.id, entry);
     }
   }, [map, places]);
@@ -138,23 +136,29 @@ export function TripMap({
   useEffect(() => () => {
     markersRef.current.forEach((entry) => entry.marker.remove());
     markersRef.current.clear();
-  }, []);
+    fittedKeyRef.current = null;
+  }, [map]);
+
+  useEffect(() => {
+    setPopoverPlaceId(null);
+  }, [fitKey]);
 
   useEffect(() => {
     for (const [id, entry] of markersRef.current.entries()) {
       const isSelected = selectedPlaceId === id;
       const isHovered = hoveredPlaceId === id;
-      if (isSelected) entry.element.dataset.selected = "true";
-      else delete entry.element.dataset.selected;
-      if (isHovered) entry.element.dataset.hovered = "true";
-      else delete entry.element.dataset.hovered;
-      entry.element.style.transform = isSelected ? "scale(1.25)" : isHovered ? "scale(1.15)" : "";
-      entry.element.style.zIndex = isSelected ? "20" : isHovered ? "10" : "";
+      if (isSelected) entry.button.dataset.selected = "true";
+      else delete entry.button.dataset.selected;
+      if (isHovered) entry.button.dataset.hovered = "true";
+      else delete entry.button.dataset.hovered;
+      entry.button.style.transform = isSelected ? "scale(1.25)" : isHovered ? "scale(1.15)" : "";
+      entry.wrapper.style.zIndex = isSelected ? "20" : isHovered ? "10" : "";
     }
 
-    if (map && selectedPlaceId && selectedPlaceId !== prevSelectedRef.current) {
-      const target = places.find((p) => p.id === selectedPlaceId);
-      if (target) map.easeTo({ center: [target.lng, target.lat] });
+    if (selectedPlaceId && selectedPlaceId !== prevSelectedRef.current) {
+      setPopoverPlaceId((cur) => (cur && cur !== selectedPlaceId ? null : cur));
+      const target = map ? places.find((p) => p.id === selectedPlaceId) : null;
+      if (map && target) map.easeTo({ center: [target.lng, target.lat] });
     }
     prevSelectedRef.current = selectedPlaceId ?? null;
   }, [map, places, selectedPlaceId, hoveredPlaceId]);

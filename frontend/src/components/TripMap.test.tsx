@@ -20,8 +20,10 @@ const latestMap = () => {
 };
 
 const markers = () => vi.mocked(maplibregl.Marker).mock.results.map((r) => r.value as {
-  setLngLat: ReturnType<typeof vi.fn>; addTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; getElement: () => HTMLButtonElement;
+  setLngLat: ReturnType<typeof vi.fn>; addTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; getElement: () => HTMLDivElement;
 });
+
+const pinButton = (idx: number) => markers()[idx].getElement().querySelector("button") as HTMLButtonElement;
 
 const findMapClickHandlers = (map: ReturnType<typeof latestMap>) =>
   map.on.mock.calls.filter(([ev]) => ev === "click").map(([, cb]) => cb as (e: unknown) => void);
@@ -40,9 +42,9 @@ describe("TripMap", () => {
 
     rerender(<TripMap places={[p1, p2]} tripCenter={{ lat: 35.0116, lng: 135.7681 }} tripZoom={13} fitKey="t-1" />);
     expect(maplibregl.Marker).toHaveBeenCalledTimes(2);
-    expect(markers()[0].getElement().dataset.category).toBe("coffee");
-    expect(markers()[1].getElement().dataset.category).toBe("food");
-    expect(markers()[0].getElement().querySelector("svg")).not.toBeNull();
+    expect(pinButton(0).dataset.category).toBe("coffee");
+    expect(pinButton(1).dataset.category).toBe("food");
+    expect(pinButton(0).querySelector("svg")).not.toBeNull();
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
     expect(map.fitBounds).toHaveBeenCalledWith([[135.763, 35.005], [135.765, 35.006]], expect.objectContaining({ padding: 56, maxZoom: 15 }));
 
@@ -51,8 +53,8 @@ describe("TripMap", () => {
     rerender(<TripMap places={[p1Moved]} tripCenter={{ lat: 35.0116, lng: 135.7681 }} tripZoom={13} fitKey="t-1" />);
     expect(maplibregl.Marker).toHaveBeenCalledTimes(2);
     expect(markers()[0].setLngLat).toHaveBeenLastCalledWith([135.77, 35.01]);
-    expect(markers()[0].getElement().dataset.category).toBe("drinks");
-    expect(markers()[0].getElement()).toHaveAttribute("aria-label", expect.stringContaining("Weekenders Roastery"));
+    expect(pinButton(0).dataset.category).toBe("drinks");
+    expect(pinButton(0)).toHaveAttribute("aria-label", expect.stringContaining("Weekenders Roastery"));
     expect(markers()[1].remove).toHaveBeenCalledTimes(1);
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
 
@@ -63,27 +65,32 @@ describe("TripMap", () => {
     expect(markers()[0].remove).toHaveBeenCalledTimes(1);
   });
 
-  it("syncs hover/selection with panning and renders an XSS-safe popover with Edit and Close", async () => {
+  it("syncs hover/selection without mutating Marker root transform, clears stale popover, and handles BaseMap retry", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     const onHover = vi.fn();
     const onEdit = vi.fn();
     const place = makePlace({ name: "<img src=x onerror=alert(1)>", url: "javascript:alert(1)" });
+    const place2 = makePlace({ id: "p-2", name: "Kurasu", lat: 34.99, lng: 135.75 });
 
     const { rerender } = render(
-      <TripMap places={[place]} selectedPlaceId={null} hoveredPlaceId={null} onSelectPlace={onSelect} onHoverPlace={onHover} onEditPlace={onEdit} />,
+      <TripMap places={[place, place2]} fitKey="t-1" selectedPlaceId={null} hoveredPlaceId={null} onSelectPlace={onSelect} onHoverPlace={onHover} onEditPlace={onEdit} />,
     );
     const map = latestMap();
-    const pinEl = markers()[0].getElement();
+    const wrapperEl = markers()[0].getElement();
+    const pinEl = pinButton(0);
 
     fireEvent.mouseEnter(pinEl);
     expect(onHover).toHaveBeenCalledWith("p-1");
     fireEvent.mouseLeave(pinEl);
     expect(onHover).toHaveBeenLastCalledWith(null);
 
-    rerender(<TripMap places={[place]} selectedPlaceId="p-1" hoveredPlaceId="p-1" onSelectPlace={onSelect} onHoverPlace={onHover} onEditPlace={onEdit} />);
+    rerender(<TripMap places={[place, place2]} fitKey="t-1" selectedPlaceId="p-1" hoveredPlaceId="p-1" onSelectPlace={onSelect} onHoverPlace={onHover} onEditPlace={onEdit} />);
     expect(pinEl.dataset.selected).toBe("true");
     expect(pinEl.dataset.hovered).toBe("true");
+    expect(pinEl.style.transform).toBe("scale(1.25)");
+    expect(wrapperEl.style.transform).toBe("");
+    expect(wrapperEl.className).not.toContain("transition-transform");
     expect(map.easeTo).toHaveBeenCalledWith({ center: [place.lng, place.lat] });
 
     await user.click(pinEl);
@@ -94,7 +101,13 @@ describe("TripMap", () => {
     expect(within(popover).queryByRole("link")).not.toBeInTheDocument();
     expect(within(popover).getByText("Day 1")).toBeInTheDocument();
 
-    await user.click(within(popover).getByRole("button", { name: /^edit$/i }));
+    // Selecting another place closes stale popover from place 1.
+    rerender(<TripMap places={[place, place2]} fitKey="t-1" selectedPlaceId="p-2" hoveredPlaceId={null} onSelectPlace={onSelect} onHoverPlace={onHover} onEditPlace={onEdit} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(pinEl);
+    expect(screen.getByRole("dialog", { name: place.name })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog", { name: place.name })).getByRole("button", { name: /^edit$/i }));
     expect(onEdit).toHaveBeenCalledWith(place);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -107,6 +120,17 @@ describe("TripMap", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Regression: BaseMap tile error + Retry replaces map instance and re-mounts markers + fitBounds.
+    const errorCb = map.on.mock.calls.find(([ev]) => ev === "error")?.[1] as ((e: unknown) => void) | undefined;
+    act(() => { errorCb?.({ error: new Error("Tile error") }); });
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    const retriedMap = latestMap();
+    expect(retriedMap).not.toBe(map);
+    expect(markers()[0].remove).toHaveBeenCalled();
+    expect(maplibregl.Marker).toHaveBeenCalledTimes(4);
+    expect(markers()[2].addTo).toHaveBeenCalledWith(retriedMap);
+    expect(retriedMap.fitBounds).toHaveBeenCalledTimes(1);
   });
 
   it("handles drop-pin mode cursor, map click capture, marker click isolation, and Escape cancel", async () => {
@@ -134,7 +158,7 @@ describe("TripMap", () => {
 
     // Clicking over a marker element is ignored by drop-pin handler.
     act(() => {
-      handler({ lngLat: { lat: 35.0, lng: 135.7 }, originalEvent: { target: markers()[0].getElement() } });
+      handler({ lngLat: { lat: 35.0, lng: 135.7 }, originalEvent: { target: pinButton(0) } });
     });
     expect(onDropPin).not.toHaveBeenCalled();
 
