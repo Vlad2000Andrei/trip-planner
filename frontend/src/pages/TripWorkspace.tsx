@@ -4,10 +4,10 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
 import { deletePlace, listPlaces, type Place } from "../api/places";
 import { getTrip, type TripSummary } from "../api/trips";
-import { BaseMap } from "../components/BaseMap";
-import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "../components/mapConfig";
 import { PlaceFormModal } from "../components/PlaceFormModal";
 import { ShortlistPanel } from "../components/ShortlistPanel";
+import { TripMap } from "../components/TripMap";
+import { DEFAULT_MAP_ZOOM } from "../components/mapConfig";
 import { formatTripDateRange } from "../utils/trips";
 
 export type WorkspaceTab = "day-planner" | "shortlists" | "logistics";
@@ -64,10 +64,12 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [placesError, setPlacesError] = useState<string | null>(null);
   const [placesReloadToken, setPlacesReloadToken] = useState(0);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
+  const [dropPinMode, setDropPinMode] = useState(false);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null; initialCoords?: { lat: number; lng: number } | null } | null>(null);
   const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
 
-  useEffect(() => { setSelectedPlaceId(null); setPlaceModal(null); }, [tripId]);
+  useEffect(() => { setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null); }, [tripId]);
 
   useEffect(() => {
     if (!tripId) {
@@ -142,7 +144,6 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   const tripCenter =
     trip?.center_lat != null && trip?.center_lng != null ? { lat: trip.center_lat, lng: trip.center_lng } : null;
-  const mapCenter: [number, number] = tripCenter ? [tripCenter.lng, tripCenter.lat] : DEFAULT_MAP_CENTER;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -234,7 +235,9 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
                   <ShortlistPanel
                     places={places}
                     selectedPlaceId={selectedPlaceId}
+                    hoveredPlaceId={hoveredPlaceId}
                     onSelectPlace={(p) => setSelectedPlaceId(p.id)}
+                    onHoverPlace={(p) => setHoveredPlaceId(p?.id ?? null)}
                     onAddPlace={() => setPlaceModal({ place: null })}
                     onEditPlace={(p) => setPlaceModal({ place: p })}
                     onDeletePlace={handleDeletePlace}
@@ -246,7 +249,24 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         </aside>
 
         <div className="relative min-h-[320px] flex-1 md:w-[60%]">
-          <BaseMap center={mapCenter} zoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM} />
+          <TripMap
+            places={places}
+            tripCenter={tripCenter}
+            tripZoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM}
+            fitKey={trip?.id ?? null}
+            selectedPlaceId={selectedPlaceId}
+            hoveredPlaceId={hoveredPlaceId}
+            dropPinMode={dropPinMode}
+            onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
+            onHoverPlace={setHoveredPlaceId}
+            onEditPlace={(p) => setPlaceModal({ place: p })}
+            onToggleDropPin={trip ? () => setDropPinMode((v) => !v) : undefined}
+            onDropPin={(coords) => {
+              setDropPinMode(false);
+              setActiveTab("shortlists");
+              setPlaceModal({ place: null, initialCoords: coords });
+            }}
+          />
         </div>
       </div>
 

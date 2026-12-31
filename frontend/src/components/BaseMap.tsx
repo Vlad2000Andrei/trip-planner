@@ -15,6 +15,7 @@ export interface BaseMapProps {
   className?: string;
   ariaLabel?: string;
   onMapReady?: (map: maplibregl.Map) => void;
+  onMapMount?: (map: maplibregl.Map | null) => void;
 }
 
 interface MapErrorState {
@@ -53,11 +54,14 @@ export function BaseMap({
   className = "",
   ariaLabel = "Interactive map",
   onMapReady,
+  onMapMount,
 }: BaseMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const onMapReadyRef = useRef(onMapReady);
   onMapReadyRef.current = onMapReady;
+  const onMapMountRef = useRef(onMapMount);
+  onMapMountRef.current = onMapMount;
 
   const [lng, lat] = center;
   const latestCameraRef = useRef<CameraState>({ lng, lat, zoom });
@@ -94,6 +98,7 @@ export function BaseMap({
 
     mapRef.current = map;
     appliedCameraRef.current = { ...initialCamera };
+    onMapMountRef.current?.(map);
 
     map.addControl(
       new maplibregl.NavigationControl({ visualizePitch: true }),
@@ -138,6 +143,7 @@ export function BaseMap({
       map.off("error", handleError);
       mapRef.current = null;
       appliedCameraRef.current = null;
+      onMapMountRef.current?.(null);
       map.remove();
     };
   }, [styleUrl, retryToken]);
