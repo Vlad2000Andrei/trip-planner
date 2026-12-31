@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as maplibregl from "maplibre-gl";
 import { MemoryRouter } from "react-router-dom";
@@ -75,5 +75,72 @@ describe("TripWorkspace route integration", () => {
     expect(await screen.findByRole("heading", { name: /trip not found/i })).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: /return to all trips/i }));
     expect(await screen.findByRole("heading", { name: /no trips yet/i })).toBeInTheDocument();
+  });
+
+  it("syncs shortlist cards with map pins/popovers and creates a place via click-to-drop-pin", async () => {
+    const user = userEvent.setup();
+    let places = [kyotoPlace];
+    fetchMock.mockImplementation((input, init) => {
+      const url = urlOf(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
+      if (url === `/api/v1/trips/${kyotoTrip.id}`) return Promise.resolve(json(kyotoTrip));
+      if (url === `/api/v1/trips/${kyotoTrip.id}/places` && method === "GET") return Promise.resolve(json(places));
+      if (url === `/api/v1/trips/${kyotoTrip.id}/places` && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        const created: Place = { id: "place-2", trip_id: kyotoTrip.id, ...body, scheduled_days: [], created_at: "2026-05-02T00:00:00Z", updated_at: "2026-05-02T00:00:00Z" };
+        places = [created, ...places];
+        return Promise.resolve(json(created, 201));
+      }
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/trips/${kyotoTrip.id}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Kurasu Kyoto")).toBeInTheDocument();
+    const mapInstance = vi.mocked(maplibregl.Map).mock.results[0]!.value;
+    const pinEl = vi.mocked(maplibregl.Marker).mock.results[0]!.value.getElement().querySelector("button")!;
+    const card = screen.getByText("Kurasu Kyoto").closest("li")!;
+
+    fireEvent.mouseEnter(card);
+    expect(pinEl.dataset.hovered).toBe("true");
+    fireEvent.mouseLeave(card);
+    expect(pinEl.dataset.hovered).toBeUndefined();
+
+    fireEvent.mouseEnter(pinEl);
+    expect(card.dataset.hovered).toBe("true");
+    fireEvent.mouseLeave(pinEl);
+    expect(card.dataset.hovered).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: /focus kurasu kyoto/i }));
+    expect(pinEl.dataset.selected).toBe("true");
+    expect(mapInstance.easeTo).toHaveBeenCalledWith({ center: [kyotoPlace.lng, kyotoPlace.lat] });
+
+    await user.click(pinEl);
+    const popover = screen.getByRole("dialog", { name: "Kurasu Kyoto" });
+    await user.click(within(popover).getByRole("button", { name: /^edit$/i }));
+    const editModal = screen.getByRole("dialog", { name: /edit place/i });
+    expect(within(editModal).getByDisplayValue("Kurasu Kyoto")).toBeInTheDocument();
+    await user.click(within(editModal).getByRole("button", { name: /cancel/i }));
+
+    await user.click(screen.getByRole("button", { name: /drop pin on map/i }));
+    const clickCall = mapInstance.on.mock.calls.find(([ev]: [string]) => ev === "click");
+    expect(clickCall).toBeDefined();
+    act(() => {
+      clickCall![1]({ lngLat: { lat: 35.012345, lng: 135.765432 } });
+    });
+
+    const addModal = screen.getByRole("dialog", { name: /add place/i });
+    expect(within(addModal).getByLabelText(/latitude/i)).toHaveValue("35.012345");
+    expect(within(addModal).getByLabelText(/longitude/i)).toHaveValue("135.765432");
+    await user.type(within(addModal).getByLabelText(/^name/i), "Secret Viewpoint");
+    await user.click(within(addModal).getByRole("button", { name: /add place/i }));
+
+    expect(await screen.findByText("Secret Viewpoint")).toBeInTheDocument();
+    expect(vi.mocked(maplibregl.Marker)).toHaveBeenCalledTimes(2);
   });
 });

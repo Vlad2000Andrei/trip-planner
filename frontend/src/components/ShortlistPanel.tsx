@@ -7,7 +7,9 @@ import { formatCount } from "../utils/trips";
 export interface ShortlistPanelProps {
   places: Place[];
   selectedPlaceId?: string | null;
+  hoveredPlaceId?: string | null;
   onSelectPlace?: (place: Place) => void;
+  onHoverPlace?: (place: Place | null) => void;
   onAddPlace: () => void;
   onEditPlace: (place: Place) => void;
   onDeletePlace: (place: Place) => Promise<void>;
@@ -15,7 +17,7 @@ export interface ShortlistPanelProps {
 
 const ICONS: Record<PlaceCategory, typeof Utensils> = { food: Utensils, coffee: Coffee, drinks: Wine, activity: Compass, other: Sparkles };
 
-export function ShortlistPanel({ places, selectedPlaceId, onSelectPlace, onAddPlace, onEditPlace, onDeletePlace }: ShortlistPanelProps) {
+export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSelectPlace, onHoverPlace, onAddPlace, onEditPlace, onDeletePlace }: ShortlistPanelProps) {
   const [filter, setFilter] = useState<PlaceFilterState>(DEFAULT_PLACE_FILTER);
   const [pendingDelete, setPendingDelete] = useState<Place | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -103,8 +105,18 @@ export function ShortlistPanel({ places, selectedPlaceId, onSelectPlace, onAddPl
             const Icon = ICONS[place.category];
             const duration = formatDuration(place.estimated_duration_min);
             const scheduled = place.scheduled_days.length > 0;
+            const isSelected = selectedPlaceId === place.id;
+            const isHovered = hoveredPlaceId === place.id;
             return (
-              <li key={place.id} className={`rounded-xl border p-3 transition ${selectedPlaceId === place.id ? "border-sky-500 bg-sky-50/30 ring-1 ring-sky-500/30" : "border-slate-200 bg-white"}`}>
+              <li
+                key={place.id}
+                data-place-id={place.id}
+                data-selected={isSelected ? "true" : undefined}
+                data-hovered={isHovered ? "true" : undefined}
+                onMouseEnter={() => onHoverPlace?.(place)}
+                onMouseLeave={() => onHoverPlace?.(null)}
+                className={`rounded-xl border p-3 transition ${isSelected ? "border-sky-500 bg-sky-50/30 ring-1 ring-sky-500/30" : isHovered ? "border-sky-300 bg-sky-50/20" : "border-slate-200 bg-white"}`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">

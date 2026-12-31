@@ -7,6 +7,7 @@ afterEach(() => {
 });
 
 export function createMockMapInstance() {
+  const canvas = { style: { cursor: "" } as CSSStyleDeclaration };
   return {
     on: vi.fn(),
     off: vi.fn(),
@@ -24,20 +25,23 @@ export function createMockMapInstance() {
     fitBounds: vi.fn(),
     resize: vi.fn(),
     setStyle: vi.fn(),
-    getCanvas: vi.fn(() => ({ style: {} })),
+    getCanvas: vi.fn(() => canvas),
     remove: vi.fn(),
   };
 }
 
 const MockMap = vi.fn(() => createMockMapInstance());
 const MockNavigationControl = vi.fn(() => ({}));
-const MockMarker = vi.fn(() => ({
-  setLngLat: vi.fn().mockReturnThis(),
-  setPopup: vi.fn().mockReturnThis(),
-  addTo: vi.fn().mockReturnThis(),
-  remove: vi.fn(),
-  getElement: vi.fn(() => document.createElement("div")),
-}));
+const MockMarker = vi.fn((options?: { element?: HTMLElement }) => {
+  const el = options?.element ?? document.createElement("div");
+  return {
+    setLngLat: vi.fn().mockReturnThis(),
+    setPopup: vi.fn().mockReturnThis(),
+    addTo: vi.fn().mockReturnThis(),
+    remove: vi.fn(),
+    getElement: vi.fn(() => el),
+  };
+});
 const MockPopup = vi.fn(() => ({
   setLngLat: vi.fn().mockReturnThis(),
   setDOMContent: vi.fn().mockReturnThis(),
