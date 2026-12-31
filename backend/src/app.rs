@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use axum::routing::{any, get};
+use axum::routing::{any, get, patch};
 use axum::{Json, Router};
 use sqlx::SqlitePool;
 use tower_http::compression::CompressionLayer;
@@ -12,11 +12,15 @@ use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
 use crate::config::AppConfig;
 use crate::error::{AppError, ErrorBody, ErrorResponse};
 use crate::models::geo::GeoResult;
+use crate::models::place::{
+    CreatePlaceRequest, Place, PlaceCategory, PlacePriority, PlaceStatus, ScheduledDayRef,
+    UpdatePlaceRequest,
+};
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
-use crate::routes::{geo, trips};
+use crate::routes::{geo, places, trips};
 use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
 
 #[derive(Clone)]
@@ -56,6 +60,10 @@ impl AppState {
         crate::routes::trips::get_trip,
         crate::routes::trips::update_trip,
         crate::routes::trips::delete_trip,
+        crate::routes::places::list_places,
+        crate::routes::places::create_place,
+        crate::routes::places::update_place,
+        crate::routes::places::delete_place,
         crate::routes::geo::search_places
     ),
     components(schemas(
@@ -67,6 +75,13 @@ impl AppState {
         CreateTripRequest,
         UpdateTripRequest,
         ConflictingDay,
+        Place,
+        PlaceCategory,
+        PlacePriority,
+        PlaceStatus,
+        ScheduledDayRef,
+        CreatePlaceRequest,
+        UpdatePlaceRequest,
         GeoResult
     ))
 )]
@@ -90,6 +105,14 @@ pub fn build_router(state: AppState) -> Router {
             get(trips::get_trip)
                 .patch(trips::update_trip)
                 .delete(trips::delete_trip),
+        )
+        .route(
+            "/trips/{id}/places",
+            get(places::list_places).post(places::create_place),
+        )
+        .route(
+            "/places/{id}",
+            patch(places::update_place).delete(places::delete_place),
         )
         .route("/geo/search", get(geo::search_places));
     let api_router = Router::new()

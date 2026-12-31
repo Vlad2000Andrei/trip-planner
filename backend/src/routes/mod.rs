@@ -8,6 +8,7 @@ use crate::error::AppError;
 
 pub mod geo;
 pub mod health;
+pub mod places;
 pub mod trips;
 
 /// JSON extractor that converts Axum rejections into `AppError::Validation` (`400`).
