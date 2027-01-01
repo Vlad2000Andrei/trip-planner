@@ -86,4 +86,75 @@ describe("Day planning PullShortlist & LegConnector integration", () => {
     await user.click(screen.getByRole("tab", { name: "Shortlists" }));
     expect(within(screen.getByText("Weekenders Coffee").closest("li")!).getByText("Unscheduled")).toBeInTheDocument();
   });
+
+  it("waits for PUT /reorder to commit before fetching GET /route so leg connectors stay in sync", async () => {
+    const user = userEvent.setup();
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const li = this.closest("li");
+      const idx = li?.parentElement ? Array.from(li.parentElement.children).indexOf(li) : 0;
+      const top = Math.max(0, idx) * 100;
+      return { top, bottom: top + 80, left: 0, right: 300, width: 300, height: 80, x: 0, y: top, toJSON: () => ({}) };
+    });
+    const [p1, p2] = [mkPlace("p-1", "Nishiki Market", "food", 35.005, 135.7649, true), mkPlace("p-2", "Weekenders Coffee", "coffee", 35.006, 135.763, true)];
+    const days: DayWithStops[] = [{
+      id: "d-1", trip_id: "trip-kyoto", date: "2099-10-12", day_number: 1, title: null, default_travel_mode: "walk", notes: null,
+      stops: [
+        { id: "s-1", day_id: "d-1", place_id: "p-1", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: ts, updated_at: ts },
+        { id: "s-2", day_id: "d-1", place_id: "p-2", position: 1, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p2, created_at: ts, updated_at: ts },
+      ],
+      staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: ts, updated_at: ts,
+    }];
+    let resolveReorder!: () => void;
+    let routeCalls = 0;
+
+    fetchMock.mockImplementation((input, init) => {
+      const [url, method] = [urlOf(input), init?.method ?? "GET"];
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(trip));
+      if (url === "/api/v1/trips/trip-kyoto/places") return Promise.resolve(json([p1, p2]));
+      if (url === "/api/v1/trips/trip-kyoto/days") return Promise.resolve(json(days));
+      if (url === "/api/v1/days/d-1/stops/reorder" && method === "PUT") {
+        return new Promise<Response>((r) => {
+          resolveReorder = () => {
+            const { stop_ids } = JSON.parse(String(init?.body)) as { stop_ids: string[] };
+            days[0].stops = stop_ids.map((id, idx) => ({ ...days[0].stops.find((s) => s.id === id)!, position: idx }));
+            r(json(days[0]));
+          };
+        });
+      }
+      if (url === "/api/v1/days/d-1/route") {
+        routeCalls += 1;
+        const [s0, s1] = [days[0].stops[0], days[0].stops[1]];
+        const rev = s0.id === "s-2";
+        return Promise.resolve(json({
+          day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk",
+          total_distance_meters: rev ? 920 : 850, total_duration_seconds: rev ? 720 : 660,
+          legs: [{
+            from_stop_id: s0.id, to_stop_id: s1.id, mode: "walk", provider: "valhalla", is_estimate: false,
+            distance_meters: rev ? 920 : 850, duration_seconds: rev ? 720 : 660,
+            geometry_geojson: { type: "LineString", coordinates: [[135.7649, 35.005], [135.763, 35.006]] },
+            external_maps_url: "https://www.google.com/maps/dir/?api=1&travelmode=walking",
+          }],
+        } satisfies DayRouteResponse));
+      }
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    try {
+      render(<MemoryRouter initialEntries={["/trips/trip-kyoto"]}><Routes><Route path="/trips/:tripId" element={<TripWorkspace initialTab="day-planner" />} /></Routes></MemoryRouter>);
+      expect(await screen.findByText(/walk · 11 min · 850 m/i)).toBeInTheDocument();
+      expect(routeCalls).toBe(1);
+
+      const handle = screen.getByRole("button", { name: /reorder nishiki market/i });
+      handle.focus();
+      await user.keyboard(" {ArrowDown} ");
+      expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Weekenders Coffee");
+      expect(routeCalls).toBe(1);
+
+      resolveReorder();
+      expect(await screen.findByText(/walk · 12 min · 920 m/i)).toBeInTheDocument();
+      expect(routeCalls).toBe(2);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
 });

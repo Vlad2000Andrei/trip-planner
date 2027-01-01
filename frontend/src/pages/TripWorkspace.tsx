@@ -69,6 +69,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeReloadToken, setRouteReloadToken] = useState(0);
+  const [reorderingCounts, setReorderingCounts] = useState<Record<string, number>>({});
   const [pullShortlistOpen, setPullShortlistOpen] = useState(false);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
@@ -81,7 +82,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   useEffect(() => {
     setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null);
-    setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setPullShortlistOpen(false);
+    setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false);
   }, [tripId]);
 
   useEffect(() => {
@@ -149,6 +150,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   const activeDay = days.find((d) => d.id === activeDayId) ?? days[0] ?? null;
   const routeDayId = activeDay && activeDay.stops.length >= 2 ? activeDay.id : null;
+  const isReorderingRouteDay = Boolean(routeDayId && (reorderingCounts[routeDayId] ?? 0) > 0);
   const activeDayRouteKey = activeDay && activeDay.stops.length >= 2
     ? `${activeDay.id}|${activeDay.default_travel_mode}|${activeDay.stops.map((s) => `${s.id}:${s.travel_mode_to_next ?? ""}:${s.place.lat},${s.place.lng}`).join(";")}`
     : null;
@@ -158,8 +160,12 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
       setDayRoute(null); setRouteLoading(false); setRouteError(null);
       return;
     }
+    if (isReorderingRouteDay) {
+      setDayRoute(null); setRouteLoading(true); setRouteError(null);
+      return;
+    }
     const controller = new AbortController();
-    setRouteLoading(true); setRouteError(null);
+    setDayRoute(null); setRouteLoading(true); setRouteError(null);
     getDayRoute(routeDayId, undefined, controller.signal)
       .then((data) => { if (!controller.signal.aborted) { setDayRoute(data); setRouteLoading(false); } })
       .catch((err: unknown) => {
@@ -170,7 +176,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         }
       });
     return () => controller.abort();
-  }, [tripId, routeDayId, activeDayRouteKey, routeReloadToken]);
+  }, [tripId, routeDayId, activeDayRouteKey, isReorderingRouteDay, routeReloadToken]);
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     const keyMap: Record<string, number> = {
@@ -241,6 +247,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     const seq = (reorderSeqRef.current[dayId] ?? 0) + 1;
     reorderSeqRef.current[dayId] = seq;
     const prevIds = (daysRef.current.find((d) => d.id === dayId)?.stops ?? []).map((s) => s.id);
+    setReorderingCounts((prev) => ({ ...prev, [dayId]: (prev[dayId] ?? 0) + 1 }));
     setDays((prev) => prev.map((d) => (d.id === dayId ? { ...d, stops: nextStops } : d)));
     try {
       const updated = await reorderDayStops(dayId, nextStops.map((s) => s.id));
@@ -256,6 +263,8 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         }));
       }
       throw err;
+    } finally {
+      setReorderingCounts((prev) => ({ ...prev, [dayId]: Math.max(0, (prev[dayId] ?? 1) - 1) }));
     }
   };
 
