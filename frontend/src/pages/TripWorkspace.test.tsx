@@ -132,7 +132,7 @@ describe("TripWorkspace", () => {
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(logisticsTab).toHaveFocus();
     expect(logisticsTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel")).toHaveTextContent(/milestone 4/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/no stays added yet/i);
   });
 
   it("renders dedicated 404 Trip not found state and generic error with retry", async () => {
@@ -198,13 +198,13 @@ describe("TripWorkspace", () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(signals).toHaveLength(3);
+    expect(signals).toHaveLength(4);
     expect(signals.every((s) => !s.aborted)).toBe(true);
 
     await user.click(screen.getByRole("link", { name: /switch trip/i }));
-    expect(signals[0].aborted && signals[1].aborted && signals[2].aborted).toBe(true);
-    expect(signals).toHaveLength(6);
-    expect(!signals[3].aborted && !signals[4].aborted && !signals[5].aborted).toBe(true);
+    expect(signals.slice(0, 4).every((s) => s.aborted)).toBe(true);
+    expect(signals).toHaveLength(8);
+    expect(signals.slice(4, 8).every((s) => !s.aborted)).toBe(true);
 
     unmount();
     expect(signals.every((s) => s.aborted)).toBe(true);

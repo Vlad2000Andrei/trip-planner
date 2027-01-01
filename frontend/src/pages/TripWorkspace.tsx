@@ -3,9 +3,12 @@ import { AlertTriangle, ArrowLeft, Calendar, Compass, Loader2, Plus, RefreshCw }
 import { Link, useParams } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
 import { addDayStop, deleteDayStop, getDayRoute, listDays, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops, type OptimizeDayResponse, type UpdateDayRequest, type UpdateDayStopRequest } from "../api/days";
+import { deleteAccommodation, listAccommodations, type Accommodation } from "../api/logistics";
 import { deletePlace, listPlaces, type Place } from "../api/places";
 import { getTrip, type TripSummary } from "../api/trips";
+import { AccommodationFormModal } from "../components/AccommodationFormModal";
 import { DayPlannerPanel } from "../components/DayPlannerPanel";
+import { LogisticsPanel } from "../components/LogisticsPanel";
 import { OptimizePreviewModal } from "../components/OptimizePreviewModal";
 import { PlaceFormModal } from "../components/PlaceFormModal";
 import { PullShortlistModal } from "../components/PullShortlistModal";
@@ -13,6 +16,7 @@ import { ShortlistPanel } from "../components/ShortlistPanel";
 import { TripMap } from "../components/TripMap";
 import { DEFAULT_MAP_ZOOM } from "../components/mapConfig";
 import { addStopToDay, addStopToPlaces, formatDayTabDate, removeStopFromDay, removeStopFromPlaces } from "../utils/days";
+import { hasStayCoords } from "../utils/logistics";
 import { formatTripDateRange } from "../utils/trips";
 
 export type WorkspaceTab = "day-planner" | "shortlists" | "logistics";
@@ -27,12 +31,6 @@ const TABS: readonly { id: WorkspaceTab; label: string }[] = [
   { id: "shortlists", label: "Shortlists" },
   { id: "logistics", label: "Logistics" },
 ];
-
-const LOGISTICS_PLACEHOLDER = {
-  title: "Logistics",
-  milestone: "Milestone 4",
-  detail: "Accommodations, transport bookings, and confirmation references arrive in",
-};
 
 function RetryAlert({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -65,6 +63,10 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [daysLoading, setDaysLoading] = useState(true);
   const [daysError, setDaysError] = useState<string | null>(null);
   const [daysReloadToken, setDaysReloadToken] = useState(0);
+  const [accommodations, setAccommodations] = useState<Accommodation[]>([]);
+  const [staysLoading, setStaysLoading] = useState(true);
+  const [staysError, setStaysError] = useState<string | null>(null);
+  const [staysReloadToken, setStaysReloadToken] = useState(0);
   const [activeDayId, setActiveDayId] = useState<string | null>(null);
   const [dayRoute, setDayRoute] = useState<DayRouteResponse | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -75,21 +77,25 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [optimizeOpen, setOptimizeOpen] = useState(false);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; seq: number } | null>(null);
   const [dropPinMode, setDropPinMode] = useState(false);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null; initialCoords?: { lat: number; lng: number } | null } | null>(null);
+  const [stayModal, setStayModal] = useState<{ stay: Accommodation | null } | null>(null);
   const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
   const daysRef = useRef<DayWithStops[]>(days);
   daysRef.current = days;
   const reorderSeqRef = useRef<Record<string, number>>({});
+  const focusSeqRef = useRef(0);
   const tripIdRef = useRef(tripId);
   tripIdRef.current = tripId;
   const optimizeRefreshAbortRef = useRef<AbortController | null>(null);
+  const daysRefreshAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    optimizeRefreshAbortRef.current?.abort();
-    setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null);
+    optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort();
+    setSelectedPlaceId(null); setHoveredPlaceId(null); setFocusPoint(null); setDropPinMode(false); setPlaceModal(null); setStayModal(null);
     setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
-    return () => { optimizeRefreshAbortRef.current?.abort(); };
+    return () => { optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort(); };
   }, [tripId]);
 
   useEffect(() => {
@@ -154,6 +160,21 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
       });
     return () => controller.abort();
   }, [tripId, tripReloadToken, daysReloadToken]);
+
+  useEffect(() => {
+    if (!tripId) { setAccommodations([]); setStaysLoading(false); setStaysError(null); return; }
+    const ctrl = new AbortController();
+    setAccommodations([]); setStaysLoading(true); setStaysError(null);
+    listAccommodations(tripId, ctrl.signal)
+      .then((data) => { if (!ctrl.signal.aborted) { setAccommodations(Array.isArray(data) ? data : []); setStaysLoading(false); } })
+      .catch((err: unknown) => {
+        if (!ctrl.signal.aborted && !isAbortError(err)) {
+          setStaysError(err instanceof ApiError ? err.message : "Unable to load accommodations");
+          setStaysLoading(false);
+        }
+      });
+    return () => ctrl.abort();
+  }, [tripId, tripReloadToken, staysReloadToken]);
 
   const activeDay = days.find((d) => d.id === activeDayId) ?? days[0] ?? null;
   const routeDayId = activeDay && activeDay.stops.length >= 2 ? activeDay.id : null;
@@ -295,6 +316,37 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     setRouteReloadToken((n) => n + 1);
   };
 
+  const refreshDaysSilently = async (targetTripId: string) => {
+    daysRefreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    daysRefreshAbortRef.current = controller;
+    try {
+      const fetched = await listDays(targetTripId, controller.signal);
+      if (!controller.signal.aborted && tripIdRef.current === targetTripId && Array.isArray(fetched)) setDays(fetched);
+    } catch (err: unknown) {
+      if (controller.signal.aborted || isAbortError(err)) return;
+    }
+  };
+
+  const handleStaySaved = (saved: Accommodation) => {
+    setAccommodations((prev) => (prev.some((s) => s.id === saved.id) ? prev.map((s) => (s.id === saved.id ? saved : s)) : [...prev, saved]));
+    setStayModal(null);
+    if (trip) void refreshDaysSilently(trip.id);
+  };
+
+  const handleDeleteStay = async (stay: Accommodation) => {
+    await deleteAccommodation(stay.id);
+    setAccommodations((prev) => prev.filter((s) => s.id !== stay.id));
+    if (trip) void refreshDaysSilently(trip.id);
+  };
+
+  const handleFocusStay = (stay: Accommodation) => {
+    if (!hasStayCoords(stay)) return;
+    setSelectedPlaceId(null);
+    focusSeqRef.current += 1;
+    setFocusPoint({ lat: stay.lat, lng: stay.lng, seq: focusSeqRef.current });
+  };
+
   const tripCenter =
     trip?.center_lat != null && trip?.center_lng != null ? { lat: trip.center_lat, lng: trip.center_lng } : null;
 
@@ -398,11 +450,22 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
             )}
 
             {!tripLoading && !tripError && trip && activeTab === "logistics" && (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
-                <h3 className="text-sm font-semibold text-slate-900">{LOGISTICS_PLACEHOLDER.title}</h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  {LOGISTICS_PLACEHOLDER.detail} <span className="font-medium text-slate-800">{LOGISTICS_PLACEHOLDER.milestone}</span>.
-                </p>
+              <div className="space-y-3">
+                {staysLoading && (
+                  <div role="status" aria-label="Loading accommodations" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />Loading accommodations...
+                  </div>
+                )}
+                {!staysLoading && staysError && <RetryAlert message={staysError} onRetry={() => setStaysReloadToken((n) => n + 1)} />}
+                {!staysLoading && !staysError && (
+                  <LogisticsPanel
+                    accommodations={accommodations}
+                    onAddStay={() => setStayModal({ stay: null })}
+                    onEditStay={(stay) => setStayModal({ stay })}
+                    onDeleteStay={handleDeleteStay}
+                    onFocusStay={handleFocusStay}
+                  />
+                )}
               </div>
             )}
 
@@ -444,6 +507,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
             fitKey={trip?.id ?? null}
             selectedPlaceId={selectedPlaceId}
             hoveredPlaceId={hoveredPlaceId}
+            focusPoint={focusPoint}
             dropPinMode={dropPinMode}
             onAddToDay={activeDay ? handleAddPlaceIdToDay : undefined}
             onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
@@ -468,6 +532,17 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           initialCoords={placeModal.initialCoords}
           onClose={() => setPlaceModal(null)}
           onSaved={handlePlaceSaved}
+        />
+      )}
+
+      {stayModal && trip && (
+        <AccommodationFormModal
+          key={stayModal.stay?.id ?? "create-stay"}
+          tripId={trip.id}
+          tripCenter={tripCenter}
+          accommodation={stayModal.stay}
+          onClose={() => setStayModal(null)}
+          onSaved={handleStaySaved}
         />
       )}
 
