@@ -9,7 +9,9 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 use crate::models::day::TravelMode;
-use crate::models::route::{validate_wgs84, GeoJsonLineString, RoutePoint, RoutedLeg};
+use crate::models::route::{
+    validate_wgs84, GeoJsonLineString, OptimizeOrderResult, RoutePoint, RoutedLeg,
+};
 
 pub const DEFAULT_ROUTER_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_ROUTE_CACHE_TTL_DAYS: i64 = 30;
@@ -25,6 +27,12 @@ pub trait RouterProvider: Send + Sync {
         to: RoutePoint,
         mode: TravelMode,
     ) -> Result<RoutedLeg, AppError>;
+    async fn optimize_order(
+        &self,
+        waypoints: &[RoutePoint],
+        round_trip: bool,
+        mode: TravelMode,
+    ) -> Result<OptimizeOrderResult, AppError>;
 }
 
 fn gw(msg: &str) -> AppError {
@@ -178,6 +186,44 @@ pub fn valhalla_costing(mode: TravelMode) -> Result<&'static str, AppError> {
     map_mode(mode, "valhalla", ["pedestrian", "bicycle", "auto"])
 }
 
+/// Maps a `TravelMode` to a Valhalla `/optimized_route` costing, falling back from `transit` to `pedestrian`.
+pub fn valhalla_optimize_costing(mode: TravelMode) -> &'static str {
+    match mode {
+        TravelMode::Walk | TravelMode::Transit => "pedestrian",
+        TravelMode::Bike => "bicycle",
+        TravelMode::Drive => "auto",
+    }
+}
+
+/// Builds a Valhalla `/optimized_route` request payload enforcing at least 4 effective locations.
+pub fn build_valhalla_optimize_request(
+    waypoints: &[RoutePoint],
+    round_trip: bool,
+    mode: TravelMode,
+) -> Result<serde_json::Value, AppError> {
+    let min_waypoints = if round_trip { 3 } else { 4 };
+    if waypoints.len() < min_waypoints {
+        return Err(AppError::validation(format!(
+            "at least {min_waypoints} waypoints required for optimization"
+        )));
+    }
+    for pt in waypoints {
+        pt.validate()?;
+    }
+    let mut locations: Vec<serde_json::Value> = waypoints
+        .iter()
+        .map(|p| json!({ "lat": p.lat, "lon": p.lng }))
+        .collect();
+    if round_trip {
+        locations.push(json!({ "lat": waypoints[0].lat, "lon": waypoints[0].lng }));
+    }
+    Ok(json!({
+        "locations": locations,
+        "costing": valhalla_optimize_costing(mode),
+        "units": "kilometers"
+    }))
+}
+
 pub fn build_valhalla_route_request(
     from: RoutePoint,
     to: RoutePoint,
@@ -214,6 +260,94 @@ struct ValhallaLeg {
 struct ValhallaSummary {
     length: f64,
     time: f64,
+}
+
+#[derive(Deserialize)]
+struct ValhallaOptimizeResponse {
+    trip: ValhallaOptimizeTrip,
+}
+
+#[derive(Deserialize)]
+struct ValhallaOptimizeTrip {
+    locations: Vec<ValhallaOptimizedLocation>,
+    #[serde(default)]
+    legs: Vec<ValhallaLegSummaryOnly>,
+    summary: Option<ValhallaSummary>,
+}
+
+#[derive(Deserialize)]
+struct ValhallaOptimizedLocation {
+    original_index: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct ValhallaLegSummaryOnly {
+    summary: ValhallaSummary,
+}
+
+/// Parses and validates a Valhalla `/optimized_route` response permutation and totals.
+pub fn parse_valhalla_optimize_response(
+    body: &[u8],
+    waypoint_count: usize,
+    round_trip: bool,
+) -> Result<OptimizeOrderResult, AppError> {
+    let parsed: ValhallaOptimizeResponse = serde_json::from_slice(body).map_err(|err| {
+        tracing::warn!(error = %err, "failed to parse valhalla optimize response");
+        gw("routing provider returned invalid response")
+    })?;
+    let expected_locs = if round_trip {
+        waypoint_count + 1
+    } else {
+        waypoint_count
+    };
+    if parsed.trip.locations.len() != expected_locs || waypoint_count == 0 {
+        return Err(gw("routing provider returned unexpected location count"));
+    }
+    if round_trip {
+        let last = parsed.trip.locations[waypoint_count].original_index;
+        if last != Some(0) && last != Some(waypoint_count) {
+            return Err(gw(
+                "routing provider returned invalid round-trip closing index",
+            ));
+        }
+    }
+    let mut seen = vec![false; waypoint_count];
+    let mut ordered_indices = Vec::with_capacity(waypoint_count);
+    for loc in &parsed.trip.locations[..waypoint_count] {
+        let idx = loc
+            .original_index
+            .ok_or_else(|| gw("routing provider omitted original_index"))?;
+        if idx >= waypoint_count || seen[idx] {
+            return Err(gw("routing provider returned invalid stop permutation"));
+        }
+        seen[idx] = true;
+        ordered_indices.push(idx);
+    }
+    let (distance_m, duration_s) = if !parsed.trip.legs.is_empty() {
+        let (mut total_km, mut total_s) = (0.0_f64, 0.0_f64);
+        for leg in &parsed.trip.legs {
+            let _ = finite_non_neg_i64(leg.summary.length, 1000.0)?;
+            let _ = finite_non_neg_i64(leg.summary.time, 1.0)?;
+            total_km += leg.summary.length;
+            total_s += leg.summary.time;
+        }
+        (
+            finite_non_neg_i64(total_km, 1000.0)?,
+            finite_non_neg_i64(total_s, 1.0)?,
+        )
+    } else if let Some(summary) = parsed.trip.summary {
+        (
+            finite_non_neg_i64(summary.length, 1000.0)?,
+            finite_non_neg_i64(summary.time, 1.0)?,
+        )
+    } else {
+        return Err(gw("routing provider returned no route summary"));
+    };
+    Ok(OptimizeOrderResult {
+        ordered_indices,
+        distance_m,
+        duration_s,
+    })
 }
 
 fn build_routed_leg(
@@ -302,6 +436,22 @@ impl RouterProvider for ValhallaRouter {
         let bytes = self.0.send(req, self.provider_name()).await?;
         parse_valhalla_route_response(&bytes)
     }
+
+    async fn optimize_order(
+        &self,
+        waypoints: &[RoutePoint],
+        round_trip: bool,
+        mode: TravelMode,
+    ) -> Result<OptimizeOrderResult, AppError> {
+        let payload = build_valhalla_optimize_request(waypoints, round_trip, mode)?;
+        let req = self
+            .0
+            .client
+            .post(format!("{}/optimized_route", self.0.base_url))
+            .json(&payload);
+        let bytes = self.0.send(req, self.provider_name()).await?;
+        parse_valhalla_optimize_response(&bytes, waypoints.len(), round_trip)
+    }
 }
 
 pub fn osrm_profile(mode: TravelMode) -> Result<&'static str, AppError> {
@@ -388,6 +538,15 @@ impl RouterProvider for OsrmRouter {
             .send(self.0.client.get(url), self.provider_name())
             .await?;
         parse_osrm_route_response(&bytes)
+    }
+
+    async fn optimize_order(
+        &self,
+        _: &[RoutePoint],
+        _: bool,
+        _: TravelMode,
+    ) -> Result<OptimizeOrderResult, AppError> {
+        Err(gw("osrm provider does not support day-order optimization"))
     }
 }
 
@@ -544,6 +703,17 @@ impl RouterProvider for CachedFallbackRouter {
             }
         }
         Ok(estimate_leg(from, to, mode))
+    }
+
+    async fn optimize_order(
+        &self,
+        waypoints: &[RoutePoint],
+        round_trip: bool,
+        mode: TravelMode,
+    ) -> Result<OptimizeOrderResult, AppError> {
+        self.primary
+            .optimize_order(waypoints, round_trip, mode)
+            .await
     }
 }
 
@@ -848,6 +1018,14 @@ mod tests {
                 .clone()
                 .ok_or_else(|| gw("stub down"))
         }
+        async fn optimize_order(
+            &self,
+            _: &[RoutePoint],
+            _: bool,
+            _: TravelMode,
+        ) -> Result<OptimizeOrderResult, AppError> {
+            Err(gw("stub optimize unused"))
+        }
     }
 
     #[tokio::test]
@@ -949,6 +1127,158 @@ mod tests {
             cache_cnt(build_route_cache_key(a, b, TravelMode::Transit)).await,
             0
         );
+        db.close().await;
+    }
+
+    #[test]
+    fn unit_valhalla_optimize_builder_and_parser() {
+        let pts = [
+            pt(35.65, 139.70),
+            pt(35.68, 139.76),
+            pt(35.71, 139.79),
+            pt(35.66, 139.74),
+        ];
+        for (m, exp) in [
+            (TravelMode::Walk, "pedestrian"),
+            (TravelMode::Transit, "pedestrian"),
+            (TravelMode::Bike, "bicycle"),
+            (TravelMode::Drive, "auto"),
+        ] {
+            assert_eq!(valhalla_optimize_costing(m), exp);
+        }
+        assert!(is_val(build_valhalla_optimize_request(
+            &pts[..3],
+            false,
+            TravelMode::Walk
+        )));
+        assert!(is_val(build_valhalla_optimize_request(
+            &pts[..2],
+            true,
+            TravelMode::Walk
+        )));
+        assert!(is_val(build_valhalla_optimize_request(
+            &[pts[0], pts[1], pts[2], pt(91.0, 0.0)],
+            false,
+            TravelMode::Walk
+        )));
+
+        let open = build_valhalla_optimize_request(&pts, false, TravelMode::Transit).unwrap();
+        assert!(
+            open["costing"] == json!("pedestrian")
+                && open["units"] == json!("kilometers")
+                && open["locations"].as_array().unwrap().len() == 4
+        );
+
+        let rt = build_valhalla_optimize_request(&pts[..3], true, TravelMode::Bike).unwrap();
+        let rt_locs = rt["locations"].as_array().unwrap();
+        assert!(
+            rt["costing"] == json!("bicycle") && rt_locs.len() == 4 && rt_locs[0] == rt_locs[3]
+        );
+
+        let locs = |xs: &[usize]| {
+            xs.iter()
+                .map(|i| json!({"original_index": i}))
+                .collect::<Vec<_>>()
+        };
+        let parse = |v: serde_json::Value, n, r| {
+            parse_valhalla_optimize_response(v.to_string().as_bytes(), n, r)
+        };
+        let ok_legs = json!({"trip": {"locations": locs(&[0, 2, 1, 3]), "legs": [{"summary": {"length": 1.1, "time": 800.4}}, {"summary": {"length": 1.4, "time": 900.2}}]}});
+        assert_eq!(
+            parse(ok_legs, 4, false).unwrap(),
+            OptimizeOrderResult {
+                ordered_indices: vec![0, 2, 1, 3],
+                distance_m: 2500,
+                duration_s: 1701
+            }
+        );
+
+        let ok_sum = json!({"trip": {"locations": locs(&[0, 2, 1, 3]), "summary": {"length": 3.2, "time": 950.0}}});
+        assert_eq!(
+            parse(ok_sum, 3, true).unwrap(),
+            OptimizeOrderResult {
+                ordered_indices: vec![0, 2, 1],
+                distance_m: 3200,
+                duration_s: 950
+            }
+        );
+
+        let sum = json!({"length": 1.0, "time": 10.0});
+        for bad in [
+            "{bad".to_owned(),
+            json!({"trip": {"locations": locs(&[0, 1, 2]), "summary": sum}}).to_string(),
+            json!({"trip": {"locations": [json!({"original_index": 0}), json!({"original_index": 1}), json!({"original_index": 2}), json!({})], "summary": sum}}).to_string(),
+            json!({"trip": {"locations": locs(&[0, 1, 1, 3]), "summary": sum}}).to_string(),
+            json!({"trip": {"locations": locs(&[0, 1, 2, 9]), "summary": sum}}).to_string(),
+            json!({"trip": {"locations": locs(&[0, 1, 2, 3]), "legs": []}}).to_string(),
+            json!({"trip": {"locations": locs(&[0, 1, 2, 3]), "legs": [{"summary": {"length": -1.0, "time": 10.0}}, {"summary": {"length": 5.0, "time": 10.0}}]}}).to_string(),
+        ] {
+            assert!(is_bad_gw(parse_valhalla_optimize_response(bad.as_bytes(), 4, false)), "bad={bad}");
+        }
+        assert!(is_bad_gw(parse(
+            json!({"trip": {"locations": locs(&[0, 1, 2, 1]), "summary": sum}}),
+            3,
+            true
+        )));
+    }
+
+    #[tokio::test]
+    async fn component_valhalla_optimize_order_wiremock_and_fallbacks() {
+        use crate::db::test_support::TestDb;
+        let (server, err_srv) = (MockServer::start().await, MockServer::start().await);
+        let pts = [
+            pt(35.65, 139.70),
+            pt(35.68, 139.76),
+            pt(35.71, 139.79),
+            pt(35.66, 139.74),
+        ];
+        let locs: Vec<_> = [0, 2, 1, 3].map(|i| json!({"original_index": i})).into();
+        let req_j = json!({"locations": pts.iter().map(|p| json!({"lat": p.lat, "lon": p.lng})).collect::<Vec<_>>(), "costing": "pedestrian", "units": "kilometers"});
+        let res_j = json!({"trip": {"locations": locs, "legs": [{"summary": {"length": 1.2, "time": 900.0}}, {"summary": {"length": 1.3, "time": 1000.0}}]}});
+        Mock::given(method("POST"))
+            .and(path("/optimized_route"))
+            .and(body_json(req_j))
+            .respond_with(ResponseTemplate::new(200).set_body_json(res_j))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let db = TestDb::new().await;
+        let osrm = Arc::new(OsrmRouter::new("http://127.0.0.1:9"));
+        let cached = CachedFallbackRouter::new(
+            db.pool().clone(),
+            Arc::new(ValhallaRouter::new(&server.uri())),
+            osrm.clone(),
+        );
+        let res = cached
+            .optimize_order(&pts, false, TravelMode::Transit)
+            .await
+            .unwrap();
+        assert_eq!(
+            res,
+            OptimizeOrderResult {
+                ordered_indices: vec![0, 2, 1, 3],
+                distance_m: 2500,
+                duration_s: 1900
+            }
+        );
+        assert!(is_bad_gw(
+            osrm.optimize_order(&pts, false, TravelMode::Walk).await
+        ));
+        server.verify().await;
+
+        Mock::given(method("POST"))
+            .and(path("/optimized_route"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal trace"))
+            .expect(1)
+            .mount(&err_srv)
+            .await;
+        let err = ValhallaRouter::new(&err_srv.uri())
+            .optimize_order(&pts, false, TravelMode::Walk)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AppError::BadGateway(_)) && !err.to_string().contains("internal"));
+        err_srv.verify().await;
         db.close().await;
     }
 }

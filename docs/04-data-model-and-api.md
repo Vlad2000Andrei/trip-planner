@@ -288,5 +288,5 @@ OpenAPI 3.1 schema is generated automatically from Rust DTOs via `utoipa`:
 | `DELETE` | `/api/v1/stops/:id` | Remove stop from day (place remains in shortlist) |
 | `PUT` | `/api/v1/days/:id/stops/reorder` | Atomically persist new ordered list of `stop_ids` |
 | `GET` | `/api/v1/days/:id/route` | Compute/return cached leg polylines, distances & durations (`?include_hotel_anchors=true`) |
-| `POST` | `/api/v1/days/:id/optimize` | Request optimal stop ordering via Valhalla (`?apply=false` preview or `?apply=true` persist) |
+| `POST` | `/api/v1/days/:id/optimize` | Request optimal stop ordering via Valhalla `/optimized_route` (`?apply=false` preview or `?apply=true` atomic persist; short-circuits `< 4` unanchored stops; falls back `transit` → `walk`; `409 STOPS_CHANGED` on concurrent edit; `502` on upstream failure) |
 | `GET` | `/api/v1/geo/search` | Location-biased place autocomplete via Photon + cache (`?q=...&lat=...&lng=...&limit=8`) |

@@ -20,7 +20,9 @@ use crate::models::place::{
     CreatePlaceRequest, Place, PlaceCategory, PlacePriority, PlaceStatus, ScheduledDayRef,
     UpdatePlaceRequest,
 };
-use crate::models::route::{DayRouteLeg, DayRouteResponse, GeoJsonLineString, RoutePoint};
+use crate::models::route::{
+    DayRouteLeg, DayRouteResponse, GeoJsonLineString, OptimizeDayResponse, RoutePoint,
+};
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
@@ -96,6 +98,7 @@ impl AppState {
         crate::routes::days::delete_stop,
         crate::routes::days::reorder_stops,
         crate::routes::days::get_day_route,
+        crate::routes::days::optimize_day,
         crate::routes::geo::search_places
     ),
     components(schemas(
@@ -126,6 +129,7 @@ impl AppState {
         GeoJsonLineString,
         DayRouteLeg,
         DayRouteResponse,
+        OptimizeDayResponse,
         GeoResult
     ))
 )]
@@ -167,6 +171,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/days/{id}/stops/reorder", put(days::reorder_stops))
         .route("/days/{id}/route", get(days::get_day_route))
+        .route("/days/{id}/optimize", post(days::optimize_day))
         .route("/geo/search", get(geo::search_places));
     let api_router = Router::new()
         .route("/", any(api_not_found))

@@ -40,7 +40,7 @@ Uses `days`, `day_stops`, and `route_cache` from `0001_initial_schema.sql`. No s
     - For `walk`/`bike`/`drive`: checks `route_cache` → tries Valhalla → falls back to OSRM → falls back to `estimate_leg`. Only caches real `valhalla`/`osrm` results permanently (30-day TTL); does **not** permanently cache outage estimates so recovery is immediate.
 - **Routing Endpoints (`backend/src/routes/days.rs`):**
   - `GET /api/v1/days/:id/route?include_hotel_anchors=false` → resolves legs sequentially across ordered stops (plus optional anchor hook for RFC-0004), returning totals, per-leg geometry, `provider`, `is_estimate`, and `external_maps_url`.
-  - `POST /api/v1/days/:id/optimize?apply=false&include_hotel_anchors=false` → compares current order total vs Valhalla optimized order total; short-circuits cleanly if `< 3` stops (and no hotel anchors). When `apply=true`, reorders `day_stops` atomically inside a transaction.
+  - `POST /api/v1/days/:id/optimize?apply=false&include_hotel_anchors=false` → compares current order total vs Valhalla `/optimized_route` order total; short-circuits cleanly if `< 4` stops (when unanchored, since Valhalla fixes start/end and requires ≥ 4 locations; `< 3` stops when hotel-anchored round trip in RFC-0004). When `apply=true`, reorders `day_stops` atomically inside a transaction (guarding concurrent edits with `409 STOPS_CHANGED`).
 
 ### Frontend Components & State
 - Pure helpers: `utils/geo.ts` (`haversineMeters`, `formatDistance`, `formatDuration`, `buildGoogleMapsDirectionsUrl`, `buildAppleMapsUrl`).

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::AppError;
-use crate::models::day::TravelMode;
+use crate::models::day::{DayStop, TravelMode};
 
 pub(crate) fn validate_wgs84(lat: f64, lng: f64) -> Result<(), AppError> {
     if lat.is_finite()
@@ -100,6 +100,38 @@ pub struct DayRouteResponse {
     pub total_distance_meters: i64,
     pub total_duration_seconds: i64,
     pub legs: Vec<DayRouteLeg>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OptimizeOrderResult {
+    pub ordered_indices: Vec<usize>,
+    pub distance_m: i64,
+    pub duration_s: i64,
+}
+
+#[derive(Debug, Deserialize, Default, PartialEq, Eq, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OptimizeDayQuery {
+    #[serde(default)]
+    pub apply: bool,
+    #[serde(default)]
+    pub include_hotel_anchors: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct OptimizeDayResponse {
+    pub day_id: String,
+    pub applied: bool,
+    pub unchanged: bool,
+    pub current_stop_ids: Vec<String>,
+    pub optimized_stop_ids: Vec<String>,
+    pub current_distance_meters: i64,
+    pub current_duration_seconds: i64,
+    pub optimized_distance_meters: i64,
+    pub optimized_duration_seconds: i64,
+    pub saved_distance_meters: i64,
+    pub saved_duration_seconds: i64,
+    pub stops: Vec<DayStop>,
 }
 
 #[cfg(test)]
@@ -203,5 +235,37 @@ mod tests {
 
         let _ = DayRouteLeg::schema();
         let _ = DayRouteResponse::schema();
+    }
+
+    #[test]
+    fn unit_optimize_day_dto_serde_and_openapi_schema() {
+        let q_def: OptimizeDayQuery = serde_json::from_str("{}").unwrap();
+        assert!(!q_def.apply && !q_def.include_hotel_anchors);
+        let q_set: OptimizeDayQuery =
+            serde_json::from_str(r#"{"apply":true,"include_hotel_anchors":true}"#).unwrap();
+        assert!(q_set.apply && q_set.include_hotel_anchors);
+
+        let resp: OptimizeDayResponse = serde_json::from_value(json!({
+            "day_id": "d1", "applied": true, "unchanged": false,
+            "current_stop_ids": ["s1", "s2"], "optimized_stop_ids": ["s2", "s1"],
+            "current_distance_meters": 2400, "current_duration_seconds": 1800,
+            "optimized_distance_meters": 1500, "optimized_duration_seconds": 1100,
+            "saved_distance_meters": 900, "saved_duration_seconds": 700,
+            "stops": [{
+                "id": "s1", "day_id": "d1", "place_id": "p1", "position": 0,
+                "start_time": null, "duration_min": null, "travel_mode_to_next": null, "notes": null,
+                "place": {
+                    "id": "p1", "trip_id": "t1", "name": "Spot", "category": "activity",
+                    "priority": "must_do", "status": "shortlist", "lat": 35.65, "lng": 139.70,
+                    "address": null, "neighborhood": null, "url": null, "estimated_duration_min": null,
+                    "tags": [], "notes": null, "created_at": "t", "updated_at": "t"
+                },
+                "created_at": "t", "updated_at": "t"
+            }]
+        }))
+        .unwrap();
+        let val = serde_json::to_value(&resp).unwrap();
+        assert!(val["applied"] == json!(true) && val["saved_distance_meters"] == json!(900));
+        let _ = OptimizeDayResponse::schema();
     }
 }

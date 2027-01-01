@@ -10,7 +10,7 @@ use crate::models::day::{
     ReorderStopsRequest, TravelMode, UpdateDayRequest, UpdateDayStopRequest,
 };
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
-use crate::models::route::{DayRouteLeg, DayRouteResponse, RoutePoint};
+use crate::models::route::{DayRouteLeg, DayRouteResponse, OptimizeDayResponse, RoutePoint};
 use crate::services::now_iso_utc;
 use crate::services::router::{external_maps_url, RouterProvider};
 
@@ -275,6 +275,32 @@ pub async fn delete_stop(pool: &SqlitePool, stop_id: &str) -> Result<(), AppErro
     Ok(())
 }
 
+async fn apply_stop_positions(
+    tx: &mut SqliteConnection,
+    day_id: &str,
+    stop_ids: &[String],
+) -> Result<DayWithStops, AppError> {
+    let now = now_iso_utc();
+    for (idx, sid) in stop_ids.iter().enumerate() {
+        let n = sqlx::query(
+            "UPDATE day_stops SET position = ?1, updated_at = ?2 WHERE id = ?3 AND day_id = ?4",
+        )
+        .bind(idx as i64)
+        .bind(&now)
+        .bind(sid)
+        .bind(day_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n != 1 {
+            return Err(AppError::internal(format!(
+                "unexpected affected rows ({n}) updating stop {sid}"
+            )));
+        }
+    }
+    fetch_day(tx, day_id).await
+}
+
 pub async fn reorder_stops(
     pool: &SqlitePool,
     day_id: &str,
@@ -296,25 +322,7 @@ pub async fn reorder_stops(
     .fetch_all(&mut *tx)
     .await?;
     validate_reorder_ids(&existing, &req.stop_ids)?;
-    let now = now_iso_utc();
-    for (idx, sid) in req.stop_ids.iter().enumerate() {
-        let n = sqlx::query(
-            "UPDATE day_stops SET position = ?1, updated_at = ?2 WHERE id = ?3 AND day_id = ?4",
-        )
-        .bind(idx as i64)
-        .bind(&now)
-        .bind(sid)
-        .bind(day_id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if n != 1 {
-            return Err(AppError::internal(format!(
-                "unexpected affected rows ({n}) updating stop {sid}"
-            )));
-        }
-    }
-    let updated = fetch_day(&mut tx, day_id).await?;
+    let updated = apply_stop_positions(&mut tx, day_id, &req.stop_ids).await?;
     tx.commit().await?;
     Ok(updated)
 }
@@ -361,6 +369,122 @@ pub async fn get_day_route(
         total_distance_meters,
         total_duration_seconds,
         legs,
+    })
+}
+
+fn is_valid_permutation(indices: &[usize], len: usize) -> bool {
+    if indices.len() != len {
+        return false;
+    }
+    let mut seen = vec![false; len];
+    indices
+        .iter()
+        .all(|&i| i < len && !std::mem::replace(&mut seen[i], true))
+}
+
+/// Previews or atomically persists a Valhalla TSP stop optimization for a day.
+pub async fn optimize_day(
+    pool: &SqlitePool,
+    router: &dyn RouterProvider,
+    day_id: &str,
+    apply: bool,
+    include_hotel_anchors: bool,
+) -> Result<OptimizeDayResponse, AppError> {
+    let _ = include_hotel_anchors;
+    let day = {
+        let mut conn = pool.acquire().await?;
+        fetch_day(&mut conn, day_id).await?
+    };
+    let current_stop_ids: Vec<String> = day.stops.iter().map(|s| s.id.clone()).collect();
+    if day.stops.len() < 4 {
+        return Ok(OptimizeDayResponse {
+            day_id: day.id,
+            applied: false,
+            unchanged: true,
+            current_stop_ids: current_stop_ids.clone(),
+            optimized_stop_ids: current_stop_ids,
+            current_distance_meters: 0,
+            current_duration_seconds: 0,
+            optimized_distance_meters: 0,
+            optimized_duration_seconds: 0,
+            saved_distance_meters: 0,
+            saved_duration_seconds: 0,
+            stops: day.stops,
+        });
+    }
+
+    let mode = match day.default_travel_mode {
+        TravelMode::Transit => TravelMode::Walk,
+        m => m,
+    };
+    let waypoints: Vec<RoutePoint> = day
+        .stops
+        .iter()
+        .map(|s| RoutePoint::new(s.place.lat, s.place.lng))
+        .collect::<Result<_, _>>()?;
+    let opt = router.optimize_order(&waypoints, false, mode).await?;
+    if !is_valid_permutation(&opt.ordered_indices, day.stops.len()) {
+        return Err(AppError::bad_gateway(
+            "routing provider returned invalid stop permutation",
+        ));
+    }
+    let optimized_stop_ids: Vec<String> = opt
+        .ordered_indices
+        .iter()
+        .map(|&i| day.stops[i].id.clone())
+        .collect();
+    let unchanged = optimized_stop_ids == current_stop_ids;
+    let (mut cur_m, mut cur_s) = if unchanged {
+        (opt.distance_m, opt.duration_s)
+    } else {
+        (0, 0)
+    };
+    if !unchanged {
+        for pair in waypoints.windows(2) {
+            let leg = router.route_leg(pair[0], pair[1], mode).await?;
+            cur_m += leg.distance_m;
+            cur_s += leg.duration_s;
+        }
+    }
+    let (applied, stops) = if apply && !unchanged {
+        let mut tx = pool.begin().await?;
+        let existing: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM day_stops WHERE day_id = ?1 ORDER BY position ASC, id ASC",
+        )
+        .bind(day_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if existing != current_stop_ids {
+            return Err(AppError::conflict(
+                "STOPS_CHANGED",
+                "Day stops changed while optimizing; please retry",
+            ));
+        }
+        let updated = apply_stop_positions(&mut tx, day_id, &optimized_stop_ids).await?;
+        tx.commit().await?;
+        (true, updated.stops)
+    } else {
+        let stops = opt
+            .ordered_indices
+            .iter()
+            .map(|&i| day.stops[i].clone())
+            .collect();
+        (false, stops)
+    };
+
+    Ok(OptimizeDayResponse {
+        day_id: day.id,
+        applied,
+        unchanged,
+        current_stop_ids,
+        optimized_stop_ids,
+        current_distance_meters: cur_m,
+        current_duration_seconds: cur_s,
+        optimized_distance_meters: opt.distance_m,
+        optimized_duration_seconds: opt.duration_s,
+        saved_distance_meters: cur_m - opt.distance_m,
+        saved_duration_seconds: cur_s - opt.duration_s,
+        stops,
     })
 }
 
@@ -608,6 +732,14 @@ mod tests {
                     is_estimate: false,
                 })
             }
+            async fn optimize_order(
+                &self,
+                _: &[RoutePoint],
+                _: bool,
+                _: TravelMode,
+            ) -> Result<crate::models::route::OptimizeOrderResult, AppError> {
+                Err(AppError::bad_gateway("echo optimize unused"))
+            }
         }
 
         let db = TestDb::new().await;
@@ -670,6 +802,184 @@ mod tests {
                 (&*s2.id, &*s3.id, TravelMode::Bike, "echo-bike")
             ]
         );
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn component_optimize_day_short_circuits_previews_applies_and_guards_conflicts() {
+        use crate::models::route::{GeoJsonLineString, OptimizeOrderResult, RoutePoint, RoutedLeg};
+        use crate::services::router::RouterProvider;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::{Arc, Mutex};
+
+        type Race = Option<(Arc<SqlitePool>, String, Vec<String>)>;
+        struct OptStub(
+            AtomicUsize,
+            i64,
+            i64,
+            Mutex<Result<OptimizeOrderResult, String>>,
+            Race,
+        );
+        #[async_trait::async_trait]
+        impl RouterProvider for OptStub {
+            fn provider_name(&self) -> &'static str {
+                "opt-stub"
+            }
+            async fn route_leg(
+                &self,
+                f: RoutePoint,
+                t: RoutePoint,
+                _: TravelMode,
+            ) -> Result<RoutedLeg, AppError> {
+                self.0.fetch_add(1, SeqCst);
+                let geometry = GeoJsonLineString::new(vec![[f.lng, f.lat], [t.lng, t.lat]]);
+                Ok(RoutedLeg {
+                    provider: "opt-stub".into(),
+                    distance_m: self.1,
+                    duration_s: self.2,
+                    geometry,
+                    is_estimate: false,
+                })
+            }
+            async fn optimize_order(
+                &self,
+                _: &[RoutePoint],
+                _: bool,
+                _: TravelMode,
+            ) -> Result<OptimizeOrderResult, AppError> {
+                self.0.fetch_add(1, SeqCst);
+                if let Some((pool, did, stop_ids)) = &self.4 {
+                    reorder_stops(
+                        pool,
+                        did,
+                        ReorderStopsRequest {
+                            stop_ids: stop_ids.clone(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                }
+                self.3
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .map_err(AppError::bad_gateway)
+            }
+        }
+        let mk = |lm, ls, idx: Vec<usize>, d, s, race| {
+            let res = OptimizeOrderResult {
+                ordered_indices: idx,
+                distance_m: d,
+                duration_s: s,
+            };
+            OptStub(AtomicUsize::new(0), lm, ls, Mutex::new(Ok(res)), race)
+        };
+        let mets = |r: &OptimizeDayResponse| {
+            [
+                r.current_distance_meters,
+                r.optimized_distance_meters,
+                r.saved_distance_meters,
+                r.current_duration_seconds,
+                r.optimized_duration_seconds,
+                r.saved_duration_seconds,
+            ]
+        };
+
+        let db = TestDb::new().await;
+        let p = db.pool();
+        let stub = mk(1000, 600, vec![0, 2, 1, 3], 2000, 1200, None);
+        assert!(nf(optimize_day(p, &stub, "no", false, false).await));
+
+        let (tid, days) = setup_trip(p, "Kyoto", Some(("2026-10-12", "2026-10-12"))).await;
+        let did = &days[0];
+        let mut sids = Vec::new();
+        for n in 1..=4 {
+            let r = optimize_day(p, &stub, did, true, false).await.unwrap();
+            assert!(r.unchanged && !r.applied && mets(&r) == [0; 6] && stub.0.load(SeqCst) == 0);
+            let pid = mk_place(p, &tid, &format!("P{n}")).await;
+            sids.push(add_stop(p, did, s_req(&pid, None)).await.unwrap().id);
+        }
+
+        let prev = optimize_day(p, &stub, did, false, false).await.unwrap();
+        let exp_ids = vec![
+            sids[0].clone(),
+            sids[2].clone(),
+            sids[1].clone(),
+            sids[3].clone(),
+        ];
+        assert!(
+            !prev.applied
+                && !prev.unchanged
+                && prev.current_stop_ids == sids
+                && prev.optimized_stop_ids == exp_ids
+        );
+        assert_eq!(mets(&prev), [3000, 2000, 1000, 1800, 1200, 600]);
+        assert_eq!(
+            pos_of(&list_days(p, &tid).await.unwrap()[0].stops),
+            sids.iter()
+                .enumerate()
+                .map(|(i, id)| (id.clone(), i as i64))
+                .collect::<Vec<_>>()
+        );
+
+        let neg = optimize_day(
+            p,
+            &mk(400, 200, vec![0, 2, 1, 3], 1500, 900, None),
+            did,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (neg.saved_distance_meters, neg.saved_duration_seconds),
+            (-300, -300)
+        );
+
+        *stub.3.lock().unwrap() = Ok(OptimizeOrderResult {
+            ordered_indices: vec![0, 1, 2, 3],
+            distance_m: 2000,
+            duration_s: 1200,
+        });
+        let same = optimize_day(p, &stub, did, true, false).await.unwrap();
+        assert!(same.unchanged && !same.applied && same.saved_distance_meters == 0);
+
+        *stub.3.lock().unwrap() = Err("valhalla down".into());
+        assert!(matches!(
+            optimize_day(p, &stub, did, true, false).await,
+            Err(AppError::BadGateway(_))
+        ));
+
+        *stub.3.lock().unwrap() = Ok(OptimizeOrderResult {
+            ordered_indices: vec![0, 2, 1, 3],
+            distance_m: 2000,
+            duration_s: 1200,
+        });
+        let applied = optimize_day(p, &stub, did, true, false).await.unwrap();
+        let exp_pos: Vec<_> = exp_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.clone(), i as i64))
+            .collect();
+        assert!(applied.applied && !applied.unchanged && pos_of(&applied.stops) == exp_pos);
+        assert_eq!(pos_of(&list_days(p, &tid).await.unwrap()[0].stops), exp_pos);
+
+        let swapped = vec![
+            sids[2].clone(),
+            sids[0].clone(),
+            sids[1].clone(),
+            sids[3].clone(),
+        ];
+        let race = mk(
+            1000,
+            600,
+            vec![0, 2, 1, 3],
+            1500,
+            900,
+            Some((Arc::new(p.clone()), did.clone(), swapped)),
+        );
+        let err = optimize_day(p, &race, did, true, false).await;
+        assert!(matches!(err, Err(AppError::Conflict { ref code, .. }) if code == "STOPS_CHANGED"));
         db.close().await;
     }
 }
