@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayStop } from "../api/days";
 import type { Place } from "../api/places";
-import { formatDistance, formatDuration, getDayProximityOrigin, haversineMeters, sortPlacesByProximity } from "./geo";
+import { formatDistance, formatDuration, formatRouteDelta, getDayProximityOrigin, haversineMeters, sortPlacesByProximity } from "./geo";
 
 const ts = "2026-05-01T00:00:00Z";
 const makePlace = (id: string, name: string, lat: number, lng: number): Place => ({
@@ -47,5 +47,13 @@ describe("geo utils", () => {
     expect(ranked[0].distanceMeters).toBeLessThan(100);
     expect(ranked[3].distanceMeters).toBeNull();
     expect(sortPlacesByProximity([far, nearB, nearA], null).map((r) => [r.place.id, r.distanceMeters])).toEqual([["p3", null], ["p1", null], ["p2", null]]);
+  });
+
+  it("formats route optimization deltas across positive, zero, negative, mixed, and non-finite inputs", () => {
+    expect(formatRouteDelta(1100, 720)).toEqual({ kind: "saved", distanceLabel: "1.1 km", durationLabel: "12 min", summary: "Saves 12 min · 1.1 km" });
+    expect(formatRouteDelta(0, 0)).toEqual({ kind: "unchanged", distanceLabel: "0 m", durationLabel: "0 min", summary: "No change (0 min · 0 m)" });
+    expect(formatRouteDelta(Number.NaN, Number.POSITIVE_INFINITY).kind).toBe("unchanged");
+    expect(formatRouteDelta(-350, -180)).toEqual({ kind: "longer", distanceLabel: "350 m", durationLabel: "3 min", summary: "Adds 3 min · 350 m" });
+    expect(formatRouteDelta(-200, 120)).toEqual({ kind: "mixed", distanceLabel: "+200 m", durationLabel: "-2 min", summary: "-2 min · +200 m" });
   });
 });

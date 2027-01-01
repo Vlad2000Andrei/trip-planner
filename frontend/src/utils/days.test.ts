@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayStop, DayWithStops } from "../api/days";
 import type { Place } from "../api/places";
-import { addStopToDay, addStopToPlaces, formatDayTabDate, removeStopFromDay, removeStopFromPlaces, reorderStopList, validateDayMetaForm, validateStopEditForm } from "./days";
+import { addStopToDay, addStopToPlaces, formatDayTabDate, mapOptimizeStops, removeStopFromDay, removeStopFromPlaces, reorderStopList, validateDayMetaForm, validateStopEditForm } from "./days";
 
 const ts = "2026-05-01T00:00:00Z";
 const makeStop = (id: string, position: number): DayStop => ({
@@ -58,5 +58,16 @@ describe("days utils", () => {
 
     expect(validateDayMetaForm({ title: "  ", notes: "  " })).toEqual({ errors: {}, payload: { title: null, notes: null } });
     expect(validateDayMetaForm({ title: "x".repeat(201), notes: "x".repeat(2001) }).payload).toBeNull();
+  });
+
+  it("mapOptimizeStops resolves stop names from primary and fallback stops", () => {
+    const s1 = makeStop("s1", 0);
+    const s2Updated = { ...makeStop("s2", 1), start_time: "14:00", place: { ...makeStop("s2", 1).place, name: "Updated Two" } };
+    const mapped = mapOptimizeStops(["s2", "s1", "s-missing"], [s2Updated], [s1]);
+    expect(mapped).toEqual([
+      { stopId: "s2", name: "Updated Two", startTime: "14:00", originalPosition: 1 },
+      { stopId: "s1", name: "Place s1", startTime: null, originalPosition: 0 },
+      { stopId: "s-missing", name: "Stop s-missing", startTime: null, originalPosition: null },
+    ]);
   });
 });

@@ -54,6 +54,26 @@ export interface GetDayRouteOptions {
   includeHotelAnchors?: boolean;
 }
 
+export interface OptimizeDayOptions {
+  apply?: boolean;
+  include_hotel_anchors?: boolean;
+}
+
+export interface OptimizeDayResponse {
+  day_id: string;
+  applied: boolean;
+  unchanged: boolean;
+  current_stop_ids: string[];
+  optimized_stop_ids: string[];
+  current_distance_meters: number;
+  current_duration_seconds: number;
+  optimized_distance_meters: number;
+  optimized_duration_seconds: number;
+  saved_distance_meters: number;
+  saved_duration_seconds: number;
+  stops: DayStop[];
+}
+
 const enc = encodeURIComponent;
 
 export const listDays = (tripId: string, signal?: AbortSignal) =>
@@ -79,4 +99,15 @@ export const reorderDayStops = (dayId: string, stopIds: string[], signal?: Abort
 export const getDayRoute = (dayId: string, options?: GetDayRouteOptions, signal?: AbortSignal) => {
   const qs = options?.includeHotelAnchors !== undefined ? `?include_hotel_anchors=${options.includeHotelAnchors}` : "";
   return apiFetch<DayRouteResponse>(`/api/v1/days/${enc(dayId)}/route${qs}`, { signal });
+};
+
+export const optimizeDayOrder = (dayId: string, options?: OptimizeDayOptions, signal?: AbortSignal) => {
+  const params = new URLSearchParams({ apply: String(options?.apply ?? false) });
+  if (options?.include_hotel_anchors !== undefined) {
+    params.set("include_hotel_anchors", String(options.include_hotel_anchors));
+  }
+  return apiFetch<OptimizeDayResponse>(`/api/v1/days/${enc(dayId)}/optimize?${params.toString()}`, {
+    method: "POST",
+    signal,
+  });
 };

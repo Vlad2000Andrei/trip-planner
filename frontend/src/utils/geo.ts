@@ -32,6 +32,33 @@ export function formatDuration(seconds: number): string {
   return rem === 0 ? `${h} hr` : `${h} hr ${rem} min`;
 }
 
+export interface RouteDelta {
+  kind: "saved" | "unchanged" | "longer" | "mixed";
+  distanceLabel: string;
+  durationLabel: string;
+  summary: string;
+}
+
+/** Formats route optimization savings/delta (positive = saved time/distance, negative = longer). */
+export function formatRouteDelta(savedDistanceMeters: number, savedDurationSeconds: number): RouteDelta {
+  const d = Number.isFinite(savedDistanceMeters) ? Math.round(savedDistanceMeters) : 0;
+  const s = Number.isFinite(savedDurationSeconds) ? Math.round(savedDurationSeconds) : 0;
+  if (d === 0 && s === 0) {
+    return { kind: "unchanged", distanceLabel: "0 m", durationLabel: "0 min", summary: "No change (0 min · 0 m)" };
+  }
+  if (d >= 0 && s >= 0) {
+    const [durationLabel, distanceLabel] = [s > 0 ? formatDuration(s) : "0 min", d > 0 ? formatDistance(d) : "0 m"];
+    return { kind: "saved", distanceLabel, durationLabel, summary: `Saves ${durationLabel} · ${distanceLabel}` };
+  }
+  if (d <= 0 && s <= 0) {
+    const [durationLabel, distanceLabel] = [s < 0 ? formatDuration(Math.abs(s)) : "0 min", d < 0 ? formatDistance(Math.abs(d)) : "0 m"];
+    return { kind: "longer", distanceLabel, durationLabel, summary: `Adds ${durationLabel} · ${distanceLabel}` };
+  }
+  const durationLabel = s === 0 ? "0 min" : `${s > 0 ? "-" : "+"}${formatDuration(Math.abs(s))}`;
+  const distanceLabel = d === 0 ? "0 m" : `${d > 0 ? "-" : "+"}${formatDistance(Math.abs(d))}`;
+  return { kind: "mixed", distanceLabel, durationLabel, summary: `${durationLabel} · ${distanceLabel}` };
+}
+
 /** Resolves proximity anchor from day stops (last stop or centroid), falling back to tripCenter. */
 export function getDayProximityOrigin(
   stops: readonly DayStop[],

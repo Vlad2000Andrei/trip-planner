@@ -86,3 +86,27 @@ export function validateDayMetaForm(v: { title: string; notes: string }): { erro
   if ([...notes].length > MAX_NOTES_CHARS) errors.notes = `Notes must be at most ${MAX_NOTES_CHARS} characters.`;
   return Object.keys(errors).length > 0 ? { errors, payload: null } : { errors, payload: { title: title || null, notes: notes || null } };
 }
+
+export interface OptimizeStopItem {
+  stopId: string;
+  name: string;
+  startTime: string | null;
+  originalPosition: number | null;
+}
+
+/** Maps ordered stop IDs to display items using primary then fallback stop arrays. */
+export function mapOptimizeStops(
+  stopIds: readonly string[],
+  primaryStops: readonly DayStop[],
+  fallbackStops: readonly DayStop[] = [],
+): OptimizeStopItem[] {
+  const byId = new Map<string, DayStop>();
+  for (const s of fallbackStops) byId.set(s.id, s);
+  for (const s of primaryStops) byId.set(s.id, s);
+  return stopIds.map((stopId) => {
+    const stop = byId.get(stopId);
+    return stop
+      ? { stopId, name: stop.place.name, startTime: stop.start_time, originalPosition: stop.position }
+      : { stopId, name: `Stop ${stopId}`, startTime: null, originalPosition: null };
+  });
+}

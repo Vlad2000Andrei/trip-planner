@@ -295,10 +295,14 @@ export function DayPlannerPanel({
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
           <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />+ Pull from Shortlist
         </button>
-        <button type="button" disabled={!onOptimizeDay} onClick={onOptimizeDay} title={onOptimizeDay ? undefined : "Available in #31"}
+        <button type="button" disabled={!onOptimizeDay || activeDay.stops.length < 3 || stopBusy} onClick={onOptimizeDay}
+          title={activeDay.stops.length < 3 ? "Add at least 3 stops to optimize route order" : undefined}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Optimize Day Order
         </button>
+        {activeDay.stops.length < 3 && (
+          <p className="text-[11px] text-slate-500">Add at least 3 stops to optimize route order.</p>
+        )}
       </div>
     </div>
   );

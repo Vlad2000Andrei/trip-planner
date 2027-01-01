@@ -2,10 +2,11 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Calendar, Compass, Loader2, Plus, RefreshCw } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
-import { addDayStop, deleteDayStop, getDayRoute, listDays, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops, type UpdateDayRequest, type UpdateDayStopRequest } from "../api/days";
+import { addDayStop, deleteDayStop, getDayRoute, listDays, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops, type OptimizeDayResponse, type UpdateDayRequest, type UpdateDayStopRequest } from "../api/days";
 import { deletePlace, listPlaces, type Place } from "../api/places";
 import { getTrip, type TripSummary } from "../api/trips";
 import { DayPlannerPanel } from "../components/DayPlannerPanel";
+import { OptimizePreviewModal } from "../components/OptimizePreviewModal";
 import { PlaceFormModal } from "../components/PlaceFormModal";
 import { PullShortlistModal } from "../components/PullShortlistModal";
 import { ShortlistPanel } from "../components/ShortlistPanel";
@@ -71,6 +72,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [routeReloadToken, setRouteReloadToken] = useState(0);
   const [reorderingCounts, setReorderingCounts] = useState<Record<string, number>>({});
   const [pullShortlistOpen, setPullShortlistOpen] = useState(false);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
   const [dropPinMode, setDropPinMode] = useState(false);
@@ -79,10 +81,15 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const daysRef = useRef<DayWithStops[]>(days);
   daysRef.current = days;
   const reorderSeqRef = useRef<Record<string, number>>({});
+  const tripIdRef = useRef(tripId);
+  tripIdRef.current = tripId;
+  const optimizeRefreshAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    optimizeRefreshAbortRef.current?.abort();
     setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null);
-    setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false);
+    setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
+    return () => { optimizeRefreshAbortRef.current?.abort(); };
   }, [tripId]);
 
   useEffect(() => {
@@ -270,6 +277,24 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     }
   };
 
+  const handleOptimizationApplied = async (result: OptimizeDayResponse) => {
+    if (!trip) return;
+    reorderSeqRef.current[result.day_id] = (reorderSeqRef.current[result.day_id] ?? 0) + 1;
+    optimizeRefreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    optimizeRefreshAbortRef.current = controller;
+    let nextDays: DayWithStops[] | null = null;
+    try {
+      const fetched = await listDays(trip.id, controller.signal);
+      nextDays = Array.isArray(fetched) ? fetched : null;
+    } catch (err: unknown) {
+      if (controller.signal.aborted || isAbortError(err)) return;
+    }
+    if (controller.signal.aborted || tripIdRef.current !== trip.id) return;
+    setDays((prev) => nextDays ?? prev.map((d) => (d.id === result.day_id ? { ...d, stops: result.stops } : d)));
+    setRouteReloadToken((n) => n + 1);
+  };
+
   const tripCenter =
     trip?.center_lat != null && trip?.center_lng != null ? { lat: trip.center_lat, lng: trip.center_lng } : null;
 
@@ -366,6 +391,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
                     onSelectPlace={(placeId) => setSelectedPlaceId(placeId)}
                     onHoverPlace={setHoveredPlaceId}
                     onPullFromShortlist={activeDay ? () => setPullShortlistOpen(true) : undefined}
+                    onOptimizeDay={activeDay ? () => setOptimizeOpen(true) : undefined}
                   />
                 )}
               </div>
@@ -454,6 +480,18 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           tripCenter={tripCenter}
           onAddPlaceToDay={handleAddPlaceToDay}
           onClose={() => setPullShortlistOpen(false)}
+        />
+      )}
+
+      {optimizeOpen && trip && activeDay && (
+        <OptimizePreviewModal
+          key={activeDay.id}
+          dayId={activeDay.id}
+          dayNumber={activeDay.day_number}
+          dayLabel={`${formatDayTabDate(activeDay.date)}${activeDay.title ? ` · ${activeDay.title}` : ""}`}
+          stops={activeDay.stops}
+          onApplied={handleOptimizationApplied}
+          onClose={() => setOptimizeOpen(false)}
         />
       )}
     </section>
