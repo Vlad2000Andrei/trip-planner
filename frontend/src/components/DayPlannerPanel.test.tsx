@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { DayStop, DayWithStops } from "../api/days";
+import type { DayRouteResponse, DayStop, DayWithStops } from "../api/days";
+import type { Accommodation, DayTransport } from "../api/logistics";
 import { DayPlannerPanel } from "./DayPlannerPanel";
 
 const ts = "2026-05-01T00:00:00Z";
@@ -139,5 +140,79 @@ describe("DayPlannerPanel", () => {
     expect(screen.queryByText(/add at least 3 stops to optimize route order/i)).not.toBeInTheDocument();
     await user.click(optBtn);
     expect(onOptimizeDay).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders accommodation banner, anchor toggle states, hotel_start/hotel_end legs, and transport cards", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const stayGeo: Accommodation = {
+      id: "acc-1", trip_id: "t-1", name: "Hotel Kanra Kyoto", address: "190 Kitamachi", lat: 34.991, lng: 135.759,
+      check_in_date: "2099-10-12", check_in_time: "15:00", check_out_date: "2099-10-14", check_out_time: "11:00",
+      booking_ref: "KANRA-42", url: null, notes: null, created_at: ts, updated_at: ts,
+    };
+    const stayOut: Accommodation = { ...stayGeo, id: "acc-0", name: "Tokyo Inn", check_in_date: "2099-10-10", check_out_date: "2099-10-12", booking_ref: "TYO-9" };
+    const transports: DayTransport[] = [
+      { id: "tr-1", trip_id: "t-1", mode: "train", title: "Shinkansen Nozomi", carrier: "JR Central", reference_number: "Nozomi 23", booking_ref: "PNR-77", departure_location: "Tokyo Station", departure_lat: 35.68, departure_lng: 139.77, arrival_location: "Kyoto Station", arrival_lat: 34.99, arrival_lng: 135.76, departure_date: "2099-10-12", departure_time: "08:30", arrival_date: "2099-10-12", arrival_time: "10:45", notes: null, day_role: "same_day", created_at: ts, updated_at: ts },
+      { id: "tr-2", trip_id: "t-1", mode: "bus", title: "Airport Limousine", carrier: null, reference_number: null, booking_ref: null, departure_location: "KIX", departure_lat: null, departure_lng: null, arrival_location: "Kyoto", arrival_lat: null, arrival_lng: null, departure_date: "2099-10-12", departure_time: "12:00", arrival_date: "2099-10-13", arrival_time: "13:30", notes: null, day_role: "departure", created_at: ts, updated_at: ts },
+    ];
+    const dayUngeocoded: DayWithStops = {
+      ...days[0], stops: [stopA], staying_accommodations: [{ ...stayGeo, lat: null, lng: null, is_check_in: false }],
+      check_out_accommodations: [stayOut], transports,
+    };
+    const dayGeocoded: DayWithStops = {
+      ...days[0], stops: [stopA], staying_accommodations: [{ ...stayGeo, is_check_in: true }],
+      check_out_accommodations: [stayOut], transports,
+    };
+    const anchoredRoute: DayRouteResponse = {
+      day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk", total_distance_meters: 1900, total_duration_seconds: 1320,
+      legs: [
+        { kind: "hotel_start", from_stop_id: "acc-1", to_stop_id: "s-1", mode: "walk", provider: "valhalla", is_estimate: false, distance_meters: 950, duration_seconds: 660, geometry_geojson: { type: "LineString", coordinates: [[135.759, 34.991], [135.7649, 35.005]] }, external_maps_url: "https://maps.google.com" },
+        { kind: "hotel_end", from_stop_id: "s-1", to_stop_id: "acc-1", mode: "walk", provider: "valhalla", is_estimate: false, distance_meters: 950, duration_seconds: 660, geometry_geojson: { type: "LineString", coordinates: [[135.7649, 35.005], [135.759, 34.991]] }, external_maps_url: "https://maps.google.com" },
+      ],
+    };
+
+    const onToggle = vi.fn();
+    const onFocusStay = vi.fn();
+    const onFocusTransport = vi.fn();
+    const { rerender } = render(
+      <DayPlannerPanel days={[dayUngeocoded]} activeDayId="d-1" includeHotelAnchors onToggleHotelAnchors={onToggle}
+        onFocusStay={onFocusStay} onFocusTransport={onFocusTransport}
+        onSelectDay={vi.fn()} onUpdateDay={vi.fn()} onUpdateStop={vi.fn()} onRemoveStop={vi.fn()} onReorderStops={vi.fn()} />,
+    );
+
+    expect(screen.getByText("Staying")).toBeInTheDocument();
+    expect(screen.getByText("Check-out")).toBeInTheDocument();
+    const disabledToggle = screen.getByRole("checkbox", { name: /anchor route to stay/i });
+    expect(disabledToggle).toBeDisabled();
+    expect(disabledToggle).not.toBeChecked();
+    expect(screen.getByText(/add coordinates to your staying accommodation/i)).toBeInTheDocument();
+
+    expect(screen.getByText("Same day")).toBeInTheDocument();
+    expect(screen.getByText("Departure")).toBeInTheDocument();
+    expect(screen.getByText("Shinkansen Nozomi")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /copy booking reference for shinkansen nozomi/i }));
+    expect(writeText).toHaveBeenCalledWith("PNR-77");
+    await user.click(screen.getByRole("button", { name: /focus shinkansen nozomi on map/i }));
+    expect(onFocusTransport).toHaveBeenCalledWith(transports[0]);
+
+    rerender(
+      <DayPlannerPanel days={[dayGeocoded]} activeDayId="d-1" dayRoute={anchoredRoute} includeHotelAnchors onToggleHotelAnchors={onToggle}
+        onFocusStay={onFocusStay} onFocusTransport={onFocusTransport}
+        onSelectDay={vi.fn()} onUpdateDay={vi.fn()} onUpdateStop={vi.fn()} onRemoveStop={vi.fn()} onReorderStops={vi.fn()} />,
+    );
+    expect(screen.getByText("Check-in")).toBeInTheDocument();
+    const enabledToggle = screen.getByRole("checkbox", { name: /anchor route to stay/i });
+    expect(enabledToggle).toBeEnabled();
+    expect(enabledToggle).toBeChecked();
+    await user.click(enabledToggle);
+    expect(onToggle).toHaveBeenCalledWith(false);
+    await user.click(screen.getByRole("button", { name: /focus hotel kanra kyoto on map/i }));
+    expect(onFocusStay).toHaveBeenCalled();
+
+    expect(screen.getByText(/hotel kanra kyoto → nishiki market/i)).toBeInTheDocument();
+    expect(screen.getByText(/nishiki market → hotel kanra kyoto/i)).toBeInTheDocument();
+    expect(screen.getByText(/22 min · 1\.9 km/i)).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

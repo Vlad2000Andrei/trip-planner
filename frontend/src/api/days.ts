@@ -3,6 +3,7 @@ import type { Accommodation, DayStayingAccommodation, DayTransport } from "./log
 import type { Place } from "./places";
 
 export type TravelMode = "walk" | "bike" | "drive" | "transit";
+export type RouteLegKind = "hotel_start" | "stop" | "hotel_end";
 export type DayStopPlace = Omit<Place, "scheduled_days">;
 
 export interface DayStop {
@@ -42,6 +43,7 @@ export interface GeoJsonLineString {
 }
 
 export interface DayRouteLeg {
+  kind?: RouteLegKind;
   from_stop_id: string; to_stop_id: string; mode: TravelMode; provider: string; is_estimate: boolean;
   distance_meters: number; duration_seconds: number;
   geometry_geojson: GeoJsonLineString; external_maps_url: string;

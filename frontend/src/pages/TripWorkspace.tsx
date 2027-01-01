@@ -73,6 +73,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [transportsError, setTransportsError] = useState<string | null>(null);
   const [transportsReloadToken, setTransportsReloadToken] = useState(0);
   const [activeDayId, setActiveDayId] = useState<string | null>(null);
+  const [includeHotelAnchors, setIncludeHotelAnchors] = useState(false);
   const [dayRoute, setDayRoute] = useState<DayRouteResponse | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   useEffect(() => {
     optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort();
     setSelectedPlaceId(null); setHoveredPlaceId(null); setFocusPoint(null); setDropPinMode(false); setPlaceModal(null); setStayModal(null); setTransportModal(null);
-    setActiveDayId(null); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
+    setActiveDayId(null); setIncludeHotelAnchors(false); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
     return () => { optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort(); };
   }, [tripId]);
 
@@ -198,10 +199,12 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   }, [tripId, tripReloadToken, transportsReloadToken]);
 
   const activeDay = days.find((d) => d.id === activeDayId) ?? days[0] ?? null;
-  const routeDayId = activeDay && activeDay.stops.length >= 2 ? activeDay.id : null;
+  const anchorStay = activeDay?.staying_accommodations.find(hasStayCoords) ?? null;
+  const hasAnchoredStay = includeHotelAnchors && Boolean(anchorStay);
+  const routeDayId = activeDay && activeDay.stops.length >= (hasAnchoredStay ? 1 : 2) ? activeDay.id : null;
   const isReorderingRouteDay = Boolean(routeDayId && (reorderingCounts[routeDayId] ?? 0) > 0);
-  const activeDayRouteKey = activeDay && activeDay.stops.length >= 2
-    ? `${activeDay.id}|${activeDay.default_travel_mode}|${activeDay.stops.map((s) => `${s.id}:${s.travel_mode_to_next ?? ""}:${s.place.lat},${s.place.lng}`).join(";")}`
+  const activeDayRouteKey = activeDay && activeDay.stops.length >= (hasAnchoredStay ? 1 : 2)
+    ? `${activeDay.id}|${activeDay.default_travel_mode}|${hasAnchoredStay ? `${anchorStay!.id}:${anchorStay!.lat},${anchorStay!.lng}` : "0"}|${activeDay.stops.map((s) => `${s.id}:${s.travel_mode_to_next ?? ""}:${s.place.lat},${s.place.lng}`).join(";")}`
     : null;
 
   useEffect(() => {
@@ -215,7 +218,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     }
     const controller = new AbortController();
     setDayRoute(null); setRouteLoading(true); setRouteError(null);
-    getDayRoute(routeDayId, undefined, controller.signal)
+    getDayRoute(routeDayId, hasAnchoredStay ? { includeHotelAnchors: true } : undefined, controller.signal)
       .then((data) => { if (!controller.signal.aborted) { setDayRoute(data); setRouteLoading(false); } })
       .catch((err: unknown) => {
         if (!controller.signal.aborted && !isAbortError(err)) {
@@ -225,7 +228,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         }
       });
     return () => controller.abort();
-  }, [tripId, routeDayId, activeDayRouteKey, isReorderingRouteDay, routeReloadToken]);
+  }, [tripId, routeDayId, activeDayRouteKey, hasAnchoredStay, isReorderingRouteDay, routeReloadToken]);
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     const keyMap: Record<string, number> = {
@@ -475,6 +478,8 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
                     dayRoute={dayRoute}
                     routeLoading={routeLoading}
                     routeError={routeError}
+                    includeHotelAnchors={includeHotelAnchors}
+                    onToggleHotelAnchors={setIncludeHotelAnchors}
                     onRetryRoute={() => setRouteReloadToken((n) => n + 1)}
                     onSelectDay={setActiveDayId}
                     onUpdateDay={handleUpdateDay}
@@ -483,6 +488,8 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
                     onReorderStops={handleReorderStops}
                     onSelectPlace={(placeId) => setSelectedPlaceId(placeId)}
                     onHoverPlace={setHoveredPlaceId}
+                    onFocusStay={handleFocusStay}
+                    onFocusTransport={handleFocusTransport}
                     onPullFromShortlist={activeDay ? () => setPullShortlistOpen(true) : undefined}
                     onOptimizeDay={activeDay ? () => setOptimizeOpen(true) : undefined}
                   />
@@ -542,6 +549,8 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         <div className="relative min-h-[320px] flex-1 md:w-[60%]">
           <TripMap
             places={places}
+            accommodations={accommodations}
+            transports={transports}
             activeDay={activeDay}
             dayRoute={dayRoute}
             tripCenter={tripCenter}
@@ -613,11 +622,12 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
       {optimizeOpen && trip && activeDay && (
         <OptimizePreviewModal
-          key={activeDay.id}
+          key={`${activeDay.id}-${hasAnchoredStay ? "anchored" : "plain"}`}
           dayId={activeDay.id}
           dayNumber={activeDay.day_number}
           dayLabel={`${formatDayTabDate(activeDay.date)}${activeDay.title ? ` · ${activeDay.title}` : ""}`}
           stops={activeDay.stops}
+          includeHotelAnchors={hasAnchoredStay}
           onApplied={handleOptimizationApplied}
           onClose={() => setOptimizeOpen(false)}
         />

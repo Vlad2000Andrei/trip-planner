@@ -2,12 +2,23 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Calendar, Clock, GripVertical, ListPlus, MapPin, Pencil, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { BedDouble, Calendar, Clock, GripVertical, ListPlus, MapPin, Pencil, RefreshCw, Route, Sparkles, Trash2, X } from "lucide-react";
 import type { DayRouteResponse, DayStop, DayWithStops, TravelMode, UpdateDayRequest, UpdateDayStopRequest } from "../api/days";
+import type { Accommodation, Transport, TransportDayRole } from "../api/logistics";
 import { formatDayTabDate, reorderStopList, TRAVEL_MODE_LABELS, TRAVEL_MODES, validateDayMetaForm, validateStopEditForm, type StopEditValues } from "../utils/days";
 import { formatDistance, formatDuration as formatRouteDuration } from "../utils/geo";
+import { formatStayTimes, formatTransportCarrierRef, formatTransportRoute, formatTransportSchedule, getTransportModeMeta, hasAnyTransportCoords, hasStayCoords } from "../utils/logistics";
+import { splitDayRouteLegs } from "../utils/mapGeometry";
 import { CATEGORY_META, formatDuration } from "../utils/places";
+import { CopyButton } from "./CopyButton";
 import { LegConnector } from "./LegConnector";
+import { TRANSPORT_MODE_ICONS } from "./LogisticsPanel";
+
+const ROLE_BADGES: Record<TransportDayRole, { label: string; cls: string }> = {
+  departure: { label: "Departure", cls: "bg-amber-50 text-amber-800 ring-amber-600/20" },
+  arrival: { label: "Arrival", cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  same_day: { label: "Same day", cls: "bg-sky-50 text-sky-700 ring-sky-600/20" },
+};
 
 export interface DayPlannerPanelProps {
   days: DayWithStops[];
@@ -15,6 +26,8 @@ export interface DayPlannerPanelProps {
   dayRoute?: DayRouteResponse | null;
   routeLoading?: boolean;
   routeError?: string | null;
+  includeHotelAnchors?: boolean;
+  onToggleHotelAnchors?: (enabled: boolean) => void;
   onRetryRoute?: () => void;
   onSelectDay: (dayId: string) => void;
   onUpdateDay: (dayId: string, payload: UpdateDayRequest) => Promise<void>;
@@ -23,6 +36,8 @@ export interface DayPlannerPanelProps {
   onReorderStops: (dayId: string, nextStops: DayStop[]) => Promise<void>;
   onSelectPlace?: (placeId: string) => void;
   onHoverPlace?: (placeId: string | null) => void;
+  onFocusStay?: (stay: Accommodation) => void;
+  onFocusTransport?: (transport: Transport) => void;
   onPullFromShortlist?: () => void;
   onOptimizeDay?: () => void;
 }
@@ -146,9 +161,9 @@ function SortableStopCard({
 }
 
 export function DayPlannerPanel({
-  days, activeDayId, dayRoute, routeLoading = false, routeError = null, onRetryRoute,
+  days, activeDayId, dayRoute, routeLoading = false, routeError = null, includeHotelAnchors = false, onToggleHotelAnchors, onRetryRoute,
   onSelectDay, onUpdateDay, onUpdateStop, onRemoveStop, onReorderStops,
-  onSelectPlace, onHoverPlace, onPullFromShortlist, onOptimizeDay,
+  onSelectPlace, onHoverPlace, onFocusStay, onFocusTransport, onPullFromShortlist, onOptimizeDay,
 }: DayPlannerPanelProps) {
   const activeDay = days.find((d) => d.id === activeDayId) ?? days[0] ?? null;
   const [title, setTitle] = useState(activeDay?.title ?? "");
@@ -200,6 +215,33 @@ export function DayPlannerPanel({
     if (nextStops) void runDayAction(() => onReorderStops(activeDay.id, nextStops), "Failed to reorder stops; order restored.", setReordering);
   };
 
+  const hasGeocodedStayingHotel = activeDay.staying_accommodations.some(hasStayCoords);
+  const hasAnchoredStay = Boolean(includeHotelAnchors && hasGeocodedStayingHotel);
+  const minRouteStops = hasAnchoredStay ? 1 : 2;
+  const matchedRoute = dayRoute?.day_id === activeDay.id && activeDay.stops.length >= minRouteStops ? dayRoute : null;
+  const { hotelStartLeg, stopLegs, hotelEndLeg } = matchedRoute
+    ? splitDayRouteLegs(matchedRoute.legs)
+    : { hotelStartLeg: null, stopLegs: [], hotelEndLeg: null };
+  const firstGeocodedStay = activeDay.staying_accommodations.find(hasStayCoords) ?? null;
+  const anchorStayName =
+    activeDay.staying_accommodations.find((s) => s.id === (hotelStartLeg?.from_stop_id ?? hotelEndLeg?.to_stop_id))?.name ??
+    firstGeocodedStay?.name ??
+    "Stay";
+  const stayRows = [
+    ...activeDay.staying_accommodations.map((s) => ({
+      stay: s,
+      badge: s.is_check_in ? "Check-in" : "Staying",
+      badgeCls: s.is_check_in ? "bg-indigo-100 text-indigo-800" : "bg-slate-200 text-slate-800",
+      timeText: s.is_check_in ? formatStayTimes(s.check_in_time, null) : formatStayTimes(s.check_in_time, s.check_out_time),
+    })),
+    ...activeDay.check_out_accommodations.map((s) => ({
+      stay: s,
+      badge: "Check-out",
+      badgeCls: "bg-amber-100 text-amber-800",
+      timeText: formatStayTimes(null, s.check_out_time),
+    })),
+  ];
+
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label="Trip days" className="flex gap-1.5 overflow-x-auto pb-1">
@@ -243,13 +285,87 @@ export function DayPlannerPanel({
         {metaDirty && <div className="flex justify-end"><button type="submit" disabled={savingDay} className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50">{savingDay ? "Saving..." : "Save day"}</button></div>}
       </form>
 
+      {stayRows.length > 0 && (
+        <section aria-label="Day accommodations" className="space-y-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 text-xs">
+          {stayRows.map(({ stay, badge, badgeCls, timeText }) => (
+            <div key={`${badge}-${stay.id}`} className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <BedDouble className="h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden="true" />
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>{badge}</span>
+                  <span className="truncate font-semibold text-slate-900">{stay.name}</span>
+                  {timeText && <span className="text-slate-600">{timeText}</span>}
+                </div>
+                {stay.address && <p className="truncate text-[11px] text-slate-600">{stay.address}</p>}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {stay.booking_ref && <CopyButton text={stay.booking_ref} label={stay.booking_ref} ariaLabel={`Copy booking reference for ${stay.name}`} />}
+                {hasStayCoords(stay) && onFocusStay && (
+                  <button type="button" aria-label={`Focus ${stay.name} on map`} onClick={() => onFocusStay(stay)}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+                    <MapPin className="h-3 w-3" aria-hidden="true" />Focus
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {activeDay.staying_accommodations.length > 0 && (
+            <div className="border-t border-indigo-200/60 pt-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
+                <input type="checkbox" checked={hasAnchoredStay} disabled={!hasGeocodedStayingHotel || !onToggleHotelAnchors}
+                  onChange={(e) => onToggleHotelAnchors?.(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50" />
+                <span>Anchor route to stay</span>
+              </label>
+              {!hasGeocodedStayingHotel && <p className="mt-1 text-[11px] text-amber-800">Add coordinates to your staying accommodation to anchor routes.</p>}
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeDay.transports.length > 0 && (
+        <section aria-label="Day transports" className="space-y-2">
+          {activeDay.transports.map((t) => {
+            const Icon = TRANSPORT_MODE_ICONS[t.mode] ?? Route;
+            const role = ROLE_BADGES[t.day_role];
+            const [carrierRef, routeText] = [formatTransportCarrierRef(t), formatTransportRoute(t)];
+            return (
+              <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${role.cls}`}>{role.label}</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700">
+                        <Icon className="h-3 w-3 text-sky-600" aria-hidden="true" />{getTransportModeMeta(t.mode).label}
+                      </span>
+                      {carrierRef && <span className="text-[11px] text-slate-500">{carrierRef}</span>}
+                    </div>
+                    <p className="truncate font-semibold text-slate-900">{t.title}</p>
+                    <p className="text-[11px] text-slate-600">{formatTransportSchedule(t)}{routeText ? ` · ${routeText}` : ""}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {t.booking_ref && <CopyButton text={t.booking_ref} label={t.booking_ref} ariaLabel={`Copy booking reference for ${t.title}`} />}
+                    {hasAnyTransportCoords(t) && onFocusTransport && (
+                      <button type="button" aria-label={`Focus ${t.title} on map`} onClick={() => onFocusTransport(t)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+                        <MapPin className="h-3 w-3" aria-hidden="true" />Focus
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {activeDay.stops.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-7 text-center">
           <p className="text-xs font-medium text-slate-700">No stops scheduled for Day {activeDay.day_number} yet.</p>
         </div>
       ) : (
         <>
-          {routeError && activeDay.stops.length >= 2 && (
+          {routeError && activeDay.stops.length >= minRouteStops && (
             <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
               <span>{routeError}</span>
               {onRetryRoute && (
@@ -259,19 +375,22 @@ export function DayPlannerPanel({
               )}
             </div>
           )}
-          {dayRoute?.day_id === activeDay.id && activeDay.stops.length >= 2 && dayRoute.legs.length > 0 && (
+          {matchedRoute && matchedRoute.legs.length > 0 && (
             <p className="text-xs text-slate-600">
-              Total travel: <span className="font-medium text-slate-800">{formatRouteDuration(dayRoute.total_duration_seconds)} &middot; {formatDistance(dayRoute.total_distance_meters)}</span>
+              Total travel: <span className="font-medium text-slate-800">{formatRouteDuration(matchedRoute.total_duration_seconds)} &middot; {formatDistance(matchedRoute.total_distance_meters)}</span>
             </p>
+          )}
+          {hasAnchoredStay && (hotelStartLeg || routeLoading) && (
+            <LegConnector anchorLabel={`${anchorStayName} → ${activeDay.stops[0]!.place.name}`} dayDefaultMode={activeDay.default_travel_mode}
+              leg={hotelStartLeg} loading={routeLoading} />
           )}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={activeDay.stops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
               <ul aria-label={`Day ${activeDay.day_number} stops`} className="space-y-1">
                 {activeDay.stops.map((stop, idx) => {
                   const nextStop = activeDay.stops[idx + 1];
-                  const matchedRoute = dayRoute?.day_id === activeDay.id && activeDay.stops.length >= 2 ? dayRoute : null;
                   const leg = nextStop
-                    ? matchedRoute?.legs.find((l) => l.from_stop_id === stop.id && l.to_stop_id === nextStop.id) ?? null
+                    ? stopLegs.find((l) => l.from_stop_id === stop.id && l.to_stop_id === nextStop.id) ?? null
                     : null;
                   return (
                     <SortableStopCard key={stop.id} stop={stop} index={idx} dragDisabled={stopBusy} actionsDisabled={stopBusy}
@@ -287,6 +406,10 @@ export function DayPlannerPanel({
               </ul>
             </SortableContext>
           </DndContext>
+          {hasAnchoredStay && (hotelEndLeg || routeLoading) && (
+            <LegConnector anchorLabel={`${activeDay.stops[activeDay.stops.length - 1]!.place.name} → ${anchorStayName}`}
+              dayDefaultMode={activeDay.default_travel_mode} leg={hotelEndLeg} loading={routeLoading} />
+          )}
         </>
       )}
 

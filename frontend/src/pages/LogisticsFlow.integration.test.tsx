@@ -4,8 +4,9 @@ import * as maplibregl from "maplibre-gl";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import type { DayWithStops } from "../api/days";
+import type { DayRouteResponse, DayWithStops, OptimizeDayResponse } from "../api/days";
 import type { Accommodation, Transport } from "../api/logistics";
+import type { Place } from "../api/places";
 import type { TripSummary } from "../api/trips";
 
 const urlOf = (input: RequestInfo | URL) => (typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
@@ -154,5 +155,107 @@ describe("Logistics flow integration", () => {
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /delete transport/i }));
     expect(await screen.findByText(/no transports added yet/i)).toBeInTheDocument();
     await waitFor(() => expect(daysCalls).toBe(4));
+  });
+
+  it("surfaces stay/transport in Day Planner & TripMap and wires Anchor route to stay into /route and /optimize", async () => {
+    const user = userEvent.setup();
+    const p1: Place = {
+      id: "p-1", trip_id: trip.id, name: "Nishiki Market", category: "food", priority: "must_do", status: "shortlist",
+      lat: 35.005, lng: 135.7649, address: null, neighborhood: "Nakagyo", url: null, estimated_duration_min: 90, tags: [], notes: null,
+      scheduled_days: [{ day_id: "d-1", date: "2099-10-12", day_number: 1, stop_id: "s-1" }], created_at: "t", updated_at: "t",
+    };
+    const mkStop = (id: string, pos: number): DayWithStops["stops"][number] => ({
+      id, day_id: "d-1", place_id: "p-1", position: pos, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: "t", updated_at: "t",
+    });
+    const stay: Accommodation = {
+      id: "acc-1", trip_id: trip.id, name: "Hotel Kanra Kyoto", address: "190 Kitamachi", lat: 34.991, lng: 135.759,
+      check_in_date: "2099-10-12", check_in_time: "15:00", check_out_date: "2099-10-14", check_out_time: "11:00",
+      booking_ref: "KANRA-42", url: null, notes: null, created_at: "t", updated_at: "t",
+    };
+    const tr: Transport = {
+      id: "tr-1", trip_id: trip.id, mode: "train", title: "Shinkansen Nozomi", carrier: "JR", reference_number: "23", booking_ref: "PNR-77",
+      departure_location: "Tokyo Station", departure_lat: 35.6812, departure_lng: 139.7671,
+      arrival_location: "Kyoto Station", arrival_lat: 34.9858, arrival_lng: 135.7588,
+      departure_date: "2099-10-12", departure_time: "08:30", arrival_date: "2099-10-12", arrival_time: "10:45", notes: null, created_at: "t", updated_at: "t",
+    };
+    let stays: Accommodation[] = [];
+    let transports: Transport[] = [];
+    const baseStops = [mkStop("s-1", 0), mkStop("s-2", 1), mkStop("s-3", 2)];
+
+    fetchMock.mockImplementation((input, init) => {
+      const [url, method] = [urlOf(input), init?.method ?? "GET"];
+      if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
+      if (url === `/api/v1/trips/${trip.id}`) return Promise.resolve(json(trip));
+      if (url === `/api/v1/trips/${trip.id}/places`) return Promise.resolve(json([p1]));
+      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "GET") return Promise.resolve(json(stays));
+      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "POST") { stays = [stay]; return Promise.resolve(json(stay, 201)); }
+      if (url === `/api/v1/trips/${trip.id}/transports` && method === "GET") return Promise.resolve(json(transports));
+      if (url === `/api/v1/trips/${trip.id}/transports` && method === "POST") { transports = [tr]; return Promise.resolve(json(tr, 201)); }
+      if (url === `/api/v1/trips/${trip.id}/days`) {
+        return Promise.resolve(json([{
+          ...baseDay, stops: baseStops,
+          staying_accommodations: stays.map((s) => ({ ...s, is_check_in: true })),
+          transports: transports.map((t) => ({ ...t, day_role: "same_day" })),
+        }]));
+      }
+      if (url.startsWith("/api/v1/days/d-1/route")) {
+        const anchored = url.includes("include_hotel_anchors=true");
+        const mkLeg = (kind: DayRouteResponse["legs"][number]["kind"], from: string, to: string): DayRouteResponse["legs"][number] => ({
+          kind, from_stop_id: from, to_stop_id: to, mode: "walk", provider: "valhalla", is_estimate: false,
+          distance_meters: kind === "stop" ? 400 : 950, duration_seconds: kind === "stop" ? 300 : 660,
+          geometry_geojson: { type: "LineString", coordinates: [[135.759, 34.991], [135.7649, 35.005]] }, external_maps_url: "https://maps.google.com",
+        });
+        const legs = [
+          ...(anchored ? [mkLeg("hotel_start", "acc-1", "s-1")] : []),
+          mkLeg("stop", "s-1", "s-2"),
+          ...(anchored ? [mkLeg("hotel_end", "s-3", "acc-1")] : []),
+        ];
+        return Promise.resolve(json({ day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk", total_distance_meters: anchored ? 2300 : 400, total_duration_seconds: anchored ? 1620 : 300, legs }));
+      }
+      if (url.startsWith("/api/v1/days/d-1/optimize")) {
+        const resp: OptimizeDayResponse = { day_id: "d-1", applied: false, unchanged: true, current_stop_ids: ["s-1", "s-2", "s-3"], optimized_stop_ids: ["s-1", "s-2", "s-3"], current_distance_meters: 2300, current_duration_seconds: 1620, optimized_distance_meters: 2300, optimized_duration_seconds: 1620, saved_distance_meters: 0, saved_duration_seconds: 0, stops: baseStops };
+        return Promise.resolve(json(resp));
+      }
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    render(<MemoryRouter initialEntries={[`/trips/${trip.id}`]}><App /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Kyoto Autumn" });
+    await user.click(screen.getByRole("tab", { name: "Logistics" }));
+    await user.click(screen.getByRole("button", { name: /add your first stay/i }));
+    const stayDlg = screen.getByRole("dialog", { name: /add stay/i });
+    await user.type(within(stayDlg).getByLabelText(/stay name/i), "Hotel Kanra Kyoto");
+    fireEvent.change(within(stayDlg).getByLabelText(/check-in date/i), { target: { value: "2099-10-12" } });
+    fireEvent.change(within(stayDlg).getByLabelText(/check-out date/i), { target: { value: "2099-10-14" } });
+    await user.type(within(stayDlg).getByLabelText(/latitude/i), "34.991");
+    await user.type(within(stayDlg).getByLabelText(/longitude/i), "135.759");
+    await user.click(within(stayDlg).getByRole("button", { name: /^add stay$/i }));
+    expect(await screen.findByRole("heading", { name: "Hotel Kanra Kyoto" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /add your first transport/i }));
+    const trDlg = screen.getByRole("dialog", { name: /add transport/i });
+    await user.type(within(trDlg).getByLabelText(/title/i), "Shinkansen Nozomi");
+    fireEvent.change(within(trDlg).getByLabelText(/departure date/i), { target: { value: "2099-10-12" } });
+    await user.type(within(trDlg).getByLabelText(/origin latitude/i), "35.6812");
+    await user.type(within(trDlg).getByLabelText(/origin longitude/i), "139.7671");
+    await user.type(within(trDlg).getByLabelText(/destination latitude/i), "34.9858");
+    await user.type(within(trDlg).getByLabelText(/destination longitude/i), "135.7588");
+    await user.click(within(trDlg).getByRole("button", { name: /^add transport$/i }));
+    expect(await screen.findByRole("heading", { name: "Shinkansen Nozomi" })).toBeInTheDocument();
+
+    const mapInstance = vi.mocked(maplibregl.Map).mock.results[0]?.value;
+    await waitFor(() => expect(mapInstance.addSource).toHaveBeenCalledWith("transport-arcs-source", expect.anything()));
+
+    await user.click(screen.getByRole("tab", { name: "Day Planner" }));
+    expect(await screen.findByText("Check-in")).toBeInTheDocument();
+    expect(screen.getByText("Same day")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: /anchor route to stay/i }));
+    expect(await screen.findByText(/hotel kanra kyoto → nishiki market/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/days/d-1/route?include_hotel_anchors=true", expect.any(Object));
+
+    await user.click(screen.getByRole("button", { name: /optimize day order/i }));
+    expect(await screen.findByText(/anchored to staying accommodation/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/days/d-1/optimize?apply=false&include_hotel_anchors=true", expect.objectContaining({ method: "POST" }));
   });
 });
