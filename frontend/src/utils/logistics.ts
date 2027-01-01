@@ -1,4 +1,12 @@
-import type { Accommodation, CreateAccommodationRequest, UpdateAccommodationRequest } from "../api/logistics";
+import type {
+  Accommodation,
+  CreateAccommodationRequest,
+  CreateTransportRequest,
+  Transport,
+  TransportMode,
+  UpdateAccommodationRequest,
+  UpdateTransportRequest,
+} from "../api/logistics";
 import { isSafeHttpUrl } from "./places";
 import { parseStrictUtcMs } from "./tripForm";
 import { formatCount, formatTripDateRange } from "./trips";
@@ -8,6 +16,16 @@ export const MAX_ADDRESS_CHARS = 500;
 export const MAX_BOOKING_REF_CHARS = 100;
 export const MAX_URL_CHARS = 2048;
 export const MAX_NOTES_CHARS = 2000;
+export const MAX_TRANSPORT_TITLE_CHARS = 200;
+export const MAX_CARRIER_CHARS = 200;
+export const MAX_REF_CHARS = 100;
+export const MAX_LOCATION_CHARS = 500;
+
+export const TRANSPORT_MODES: readonly { value: TransportMode; label: string }[] = [
+  { value: "flight", label: "Flight" }, { value: "train", label: "Train" }, { value: "bus", label: "Bus" },
+  { value: "ferry", label: "Ferry" }, { value: "car", label: "Car" }, { value: "taxi", label: "Taxi" },
+  { value: "other", label: "Other" },
+];
 
 const MS_PER_DAY = 86_400_000;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -58,6 +76,24 @@ const parseCoord = (raw: string, min: number, max: number): number | null | type
   return Number.isFinite(n) && n >= min && n <= max ? n : Number.NaN;
 };
 
+function validateCoordPair<K extends string>(
+  latRaw: string, lngRaw: string, latKey: K, lngKey: K, errors: Partial<Record<K, string>>,
+): [number | null, number | null] {
+  const [lat, lng] = [parseCoord(latRaw, -90, 90), parseCoord(lngRaw, -180, 180)];
+  if (Number.isNaN(lat)) errors[latKey] = "Latitude must be between -90 and 90.";
+  if (Number.isNaN(lng)) errors[lngKey] = "Longitude must be between -180 and 180.";
+  if ((lat === null) !== (lng === null) && !errors[latKey] && !errors[lngKey]) {
+    errors[lat === null ? latKey : lngKey] = "Provide both latitude and longitude, or leave both blank.";
+  }
+  return [Number.isNaN(lat) ? null : lat, Number.isNaN(lng) ? null : lng];
+}
+
+function checkMax<K extends string>(raw: string, max: number, label: string, key: K, errors: Partial<Record<K, string>>): string | null {
+  const trimmed = raw.trim();
+  if ([...trimmed].length > max) errors[key] = `${label} must be at most ${max} characters.`;
+  return trimmed || null;
+}
+
 export function validateAccommodationForm(values: AccommodationFormValues): { errors: AccommodationFormErrors; payload: ValidAccommodationPayload | null } {
   const errors: AccommodationFormErrors = {};
   const [name, ciRaw, coRaw, ciTime, coTime] = [values.name.trim(), values.checkInDate.trim(), values.checkOutDate.trim(), values.checkInTime.trim(), values.checkOutTime.trim()];
@@ -73,15 +109,11 @@ export function validateAccommodationForm(values: AccommodationFormValues): { er
   if (ciTime && !TIME_RE.test(ciTime)) errors.checkInTime = "Use 24h HH:MM (00:00–23:59).";
   if (coTime && !TIME_RE.test(coTime)) errors.checkOutTime = "Use 24h HH:MM (00:00–23:59).";
 
-  const [lat, lng] = [parseCoord(values.lat, -90, 90), parseCoord(values.lng, -180, 180)];
-  if (Number.isNaN(lat)) errors.lat = "Latitude must be between -90 and 90.";
-  if (Number.isNaN(lng)) errors.lng = "Longitude must be between -180 and 180.";
-  if ((lat === null) !== (lng === null) && !errors.lat && !errors.lng) errors[lat === null ? "lat" : "lng"] = "Provide both latitude and longitude, or leave both blank.";
-
-  const [address, bookingRef, url, notes] = [values.address.trim(), values.bookingRef.trim(), values.url.trim(), values.notes.trim()];
-  if ([...address].length > MAX_ADDRESS_CHARS) errors.address = `Address must be at most ${MAX_ADDRESS_CHARS} characters.`;
-  if ([...bookingRef].length > MAX_BOOKING_REF_CHARS) errors.bookingRef = `Booking reference must be at most ${MAX_BOOKING_REF_CHARS} characters.`;
-  if ([...notes].length > MAX_NOTES_CHARS) errors.notes = `Notes must be at most ${MAX_NOTES_CHARS} characters.`;
+  const [lat, lng] = validateCoordPair(values.lat, values.lng, "lat", "lng", errors);
+  const address = checkMax(values.address, MAX_ADDRESS_CHARS, "Address", "address", errors);
+  const bookingRef = checkMax(values.bookingRef, MAX_BOOKING_REF_CHARS, "Booking reference", "bookingRef", errors);
+  const notes = checkMax(values.notes, MAX_NOTES_CHARS, "Notes", "notes", errors);
+  const url = values.url.trim();
   if (url && [...url].length > MAX_URL_CHARS) errors.url = `URL must be at most ${MAX_URL_CHARS} characters.`;
   else if (url && !isSafeHttpUrl(url)) errors.url = "URL must be a valid http:// or https:// address without credentials.";
 
@@ -89,9 +121,105 @@ export function validateAccommodationForm(values: AccommodationFormValues): { er
   return {
     errors,
     payload: {
-      name, address: address || null, lat: Number.isNaN(lat) ? null : lat, lng: Number.isNaN(lng) ? null : lng,
+      name, address, lat, lng,
       check_in_date: ciRaw, check_in_time: ciTime || null, check_out_date: coRaw, check_out_time: coTime || null,
-      booking_ref: bookingRef || null, url: url || null, notes: notes || null,
+      booking_ref: bookingRef, url: url || null, notes,
+    },
+  };
+}
+
+export interface TransportFormValues {
+  mode: TransportMode; title: string; carrier: string; referenceNumber: string; bookingRef: string;
+  departureLocation: string; departureLat: string; departureLng: string;
+  arrivalLocation: string; arrivalLat: string; arrivalLng: string;
+  departureDate: string; departureTime: string; arrivalDate: string; arrivalTime: string; notes: string;
+}
+export type TransportFormField = keyof TransportFormValues;
+export type TransportFormErrors = Partial<Record<TransportFormField, string>>;
+export type ValidTransportPayload = CreateTransportRequest & UpdateTransportRequest;
+
+const MODE_META_MAP = Object.fromEntries(TRANSPORT_MODES.map((m) => [m.value, m])) as Record<TransportMode, { value: TransportMode; label: string }>;
+export const getTransportModeMeta = (mode: TransportMode) => MODE_META_MAP[mode] ?? MODE_META_MAP.other;
+
+export const sortTransportsChronologically = (transports: readonly Transport[]): Transport[] =>
+  [...transports].sort((a, b) =>
+    a.departure_date.localeCompare(b.departure_date) ||
+    (a.departure_time ?? "").localeCompare(b.departure_time ?? "") ||
+    a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+
+export const formatTransportCarrierRef = (t: Pick<Transport, "carrier" | "reference_number">): string | null =>
+  [t.carrier, t.reference_number].filter(Boolean).join(" · ") || null;
+
+export const formatTransportRoute = (t: Pick<Transport, "departure_location" | "arrival_location">): string | null =>
+  t.departure_location && t.arrival_location ? `${t.departure_location} → ${t.arrival_location}`
+    : t.departure_location ? `From ${t.departure_location}` : t.arrival_location ? `To ${t.arrival_location}` : null;
+
+export function formatTransportSchedule(t: Pick<Transport, "departure_date" | "departure_time" | "arrival_date" | "arrival_time">): string {
+  const depDay = formatTripDateRange(t.departure_date, t.departure_date);
+  if (!t.arrival_date || t.arrival_date === t.departure_date) {
+    const times = t.departure_time && t.arrival_time ? `${t.departure_time} → ${t.arrival_time}` : t.departure_time ?? (t.arrival_time ? `Arr ${t.arrival_time}` : null);
+    return times ? `${depDay} · ${times}` : depDay;
+  }
+  const arrDay = formatTripDateRange(t.arrival_date, t.arrival_date);
+  if (!t.departure_time && !t.arrival_time) return formatTripDateRange(t.departure_date, t.arrival_date);
+  return `${depDay}${t.departure_time ? ` ${t.departure_time}` : ""} → ${arrDay}${t.arrival_time ? ` ${t.arrival_time}` : ""}`;
+}
+
+const isFinitePair = (lat: number | null, lng: number | null): lat is number =>
+  lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+
+export function getTransportFocusPoint(t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">): { lat: number; lng: number } | null {
+  if (isFinitePair(t.departure_lat, t.departure_lng)) return { lat: t.departure_lat, lng: t.departure_lng! };
+  if (isFinitePair(t.arrival_lat, t.arrival_lng)) return { lat: t.arrival_lat, lng: t.arrival_lng! };
+  return null;
+}
+
+export const hasAnyTransportCoords = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">) =>
+  getTransportFocusPoint(t) !== null;
+
+export const transportToFormValues = (t?: Transport | null): TransportFormValues => ({
+  mode: t?.mode ?? "flight", title: t?.title ?? "", carrier: t?.carrier ?? "", referenceNumber: t?.reference_number ?? "", bookingRef: t?.booking_ref ?? "",
+  departureLocation: t?.departure_location ?? "", departureLat: t?.departure_lat != null ? String(t.departure_lat) : "", departureLng: t?.departure_lng != null ? String(t.departure_lng) : "",
+  arrivalLocation: t?.arrival_location ?? "", arrivalLat: t?.arrival_lat != null ? String(t.arrival_lat) : "", arrivalLng: t?.arrival_lng != null ? String(t.arrival_lng) : "",
+  departureDate: t?.departure_date ?? "", departureTime: t?.departure_time ?? "", arrivalDate: t?.arrival_date ?? "", arrivalTime: t?.arrival_time ?? "", notes: t?.notes ?? "",
+});
+
+export function validateTransportForm(values: TransportFormValues): { errors: TransportFormErrors; payload: ValidTransportPayload | null } {
+  const errors: TransportFormErrors = {};
+  if (!TRANSPORT_MODES.some((m) => m.value === values.mode)) errors.mode = "Select a valid transport mode.";
+  const title = values.title.trim();
+  if ([...title].length === 0) errors.title = "Title is required.";
+  else if ([...title].length > MAX_TRANSPORT_TITLE_CHARS) errors.title = `Title must be at most ${MAX_TRANSPORT_TITLE_CHARS} characters.`;
+
+  const [depRaw, arrRaw, depTime, arrTime] = [values.departureDate.trim(), values.arrivalDate.trim(), values.departureTime.trim(), values.arrivalTime.trim()];
+  const [depMs, arrMs] = [depRaw ? parseStrictUtcMs(depRaw) : null, arrRaw ? parseStrictUtcMs(arrRaw) : null];
+  if (!depRaw) errors.departureDate = "Departure date is required.";
+  else if (depMs === null) errors.departureDate = "Enter a valid YYYY-MM-DD departure date.";
+  if (arrRaw && arrMs === null) errors.arrivalDate = "Enter a valid YYYY-MM-DD arrival date.";
+  else if (depMs !== null && arrMs !== null && arrMs < depMs) errors.arrivalDate = "Arrival date must be on or after departure date.";
+  if (depTime && !TIME_RE.test(depTime)) errors.departureTime = "Use 24h HH:MM (00:00–23:59).";
+  if (arrTime && !TIME_RE.test(arrTime)) errors.arrivalTime = "Use 24h HH:MM (00:00–23:59).";
+  if (!errors.departureTime && !errors.arrivalTime && depMs !== null && arrMs !== null && depMs === arrMs && depTime && arrTime && arrTime < depTime) {
+    errors.arrivalTime = "Arrival time must be on or after departure time on the same date.";
+  }
+
+  const [departure_lat, departure_lng] = validateCoordPair(values.departureLat, values.departureLng, "departureLat", "departureLng", errors);
+  const [arrival_lat, arrival_lng] = validateCoordPair(values.arrivalLat, values.arrivalLng, "arrivalLat", "arrivalLng", errors);
+  const carrier = checkMax(values.carrier, MAX_CARRIER_CHARS, "Carrier", "carrier", errors);
+  const reference_number = checkMax(values.referenceNumber, MAX_REF_CHARS, "Reference number", "referenceNumber", errors);
+  const booking_ref = checkMax(values.bookingRef, MAX_BOOKING_REF_CHARS, "Booking reference", "bookingRef", errors);
+  const departure_location = checkMax(values.departureLocation, MAX_LOCATION_CHARS, "Origin location", "departureLocation", errors);
+  const arrival_location = checkMax(values.arrivalLocation, MAX_LOCATION_CHARS, "Destination location", "arrivalLocation", errors);
+  const notes = checkMax(values.notes, MAX_NOTES_CHARS, "Notes", "notes", errors);
+
+  if (Object.keys(errors).length > 0) return { errors, payload: null };
+  return {
+    errors,
+    payload: {
+      mode: values.mode, title, carrier, reference_number, booking_ref,
+      departure_location, departure_lat, departure_lng, arrival_location, arrival_lat, arrival_lng,
+      departure_date: depRaw, departure_time: depTime || null,
+      arrival_date: arrRaw || null, arrival_time: arrTime || null, notes,
     },
   };
 }
