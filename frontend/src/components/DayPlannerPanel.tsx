@@ -1,15 +1,21 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Calendar, Clock, GripVertical, ListPlus, MapPin, Pencil, Sparkles, Trash2, X } from "lucide-react";
-import type { DayStop, DayWithStops, TravelMode, UpdateDayRequest, UpdateDayStopRequest } from "../api/days";
+import { Calendar, Clock, GripVertical, ListPlus, MapPin, Pencil, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import type { DayRouteResponse, DayStop, DayWithStops, TravelMode, UpdateDayRequest, UpdateDayStopRequest } from "../api/days";
 import { formatDayTabDate, reorderStopList, TRAVEL_MODE_LABELS, TRAVEL_MODES, validateDayMetaForm, validateStopEditForm, type StopEditValues } from "../utils/days";
+import { formatDistance, formatDuration as formatRouteDuration } from "../utils/geo";
 import { CATEGORY_META, formatDuration } from "../utils/places";
+import { LegConnector } from "./LegConnector";
 
 export interface DayPlannerPanelProps {
   days: DayWithStops[];
   activeDayId: string | null;
+  dayRoute?: DayRouteResponse | null;
+  routeLoading?: boolean;
+  routeError?: string | null;
+  onRetryRoute?: () => void;
   onSelectDay: (dayId: string) => void;
   onUpdateDay: (dayId: string, payload: UpdateDayRequest) => Promise<void>;
   onUpdateStop: (stopId: string, payload: UpdateDayStopRequest) => Promise<void>;
@@ -27,9 +33,9 @@ const toEditValues = (s: DayStop): StopEditValues => ({
 });
 
 function SortableStopCard({
-  stop, index, dragDisabled, actionsDisabled, onSelectPlace, onHoverPlace, onUpdateStop, onRemoveStop,
+  stop, index, dragDisabled, actionsDisabled, connector, onSelectPlace, onHoverPlace, onUpdateStop, onRemoveStop,
 }: {
-  stop: DayStop; index: number; dragDisabled: boolean; actionsDisabled: boolean;
+  stop: DayStop; index: number; dragDisabled: boolean; actionsDisabled: boolean; connector?: ReactNode;
   onSelectPlace?: (placeId: string) => void; onHoverPlace?: (placeId: string | null) => void;
   onUpdateStop: (stopId: string, payload: UpdateDayStopRequest) => Promise<void>;
   onRemoveStop: (stop: DayStop) => Promise<void>;
@@ -62,9 +68,10 @@ function SortableStopCard({
   };
 
   return (
-    <li ref={setNodeRef} style={style} onMouseEnter={() => onHoverPlace?.(stop.place_id)} onMouseLeave={() => onHoverPlace?.(null)}
-      className={`rounded-xl border border-slate-200 bg-white p-3 transition ${isDragging ? "opacity-60 shadow-md ring-2 ring-sky-400" : ""}`}>
-      <div className="flex items-start gap-2">
+    <li ref={setNodeRef} style={style}>
+      <div onMouseEnter={() => onHoverPlace?.(stop.place_id)} onMouseLeave={() => onHoverPlace?.(null)}
+        className={`rounded-xl border border-slate-200 bg-white p-3 transition ${isDragging ? "opacity-60 shadow-md ring-2 ring-sky-400" : ""}`}>
+        <div className="flex items-start gap-2">
         <button type="button" aria-label={`Reorder ${stop.place.name}`} disabled={dragDisabled} {...attributes} {...listeners}
           className="mt-0.5 shrink-0 cursor-grab rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">
           <GripVertical className="h-4 w-4" aria-hidden="true" />
@@ -132,12 +139,15 @@ function SortableStopCard({
           )}
         </div>
       </div>
+      </div>
+      {connector}
     </li>
   );
 }
 
 export function DayPlannerPanel({
-  days, activeDayId, onSelectDay, onUpdateDay, onUpdateStop, onRemoveStop, onReorderStops,
+  days, activeDayId, dayRoute, routeLoading = false, routeError = null, onRetryRoute,
+  onSelectDay, onUpdateDay, onUpdateStop, onRemoveStop, onReorderStops,
   onSelectPlace, onHoverPlace, onPullFromShortlist, onOptimizeDay,
 }: DayPlannerPanelProps) {
   const activeDay = days.find((d) => d.id === activeDayId) ?? days[0] ?? null;
@@ -238,17 +248,46 @@ export function DayPlannerPanel({
           <p className="text-xs font-medium text-slate-700">No stops scheduled for Day {activeDay.day_number} yet.</p>
         </div>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SortableContext items={activeDay.stops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-            <ul aria-label={`Day ${activeDay.day_number} stops`} className="space-y-2">
-              {activeDay.stops.map((stop, idx) => (
-                <SortableStopCard key={stop.id} stop={stop} index={idx} dragDisabled={stopBusy} actionsDisabled={stopBusy}
-                  onSelectPlace={onSelectPlace} onHoverPlace={onHoverPlace} onUpdateStop={onUpdateStop}
-                  onRemoveStop={(s) => runDayAction(() => onRemoveStop(s), "Failed to remove stop", (v) => setRemovingStopId(v ? s.id : null))} />
-              ))}
-            </ul>
-          </SortableContext>
-        </DndContext>
+        <>
+          {routeError && activeDay.stops.length >= 2 && (
+            <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+              <span>{routeError}</span>
+              {onRetryRoute && (
+                <button type="button" onClick={onRetryRoute} className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-50">
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />Retry
+                </button>
+              )}
+            </div>
+          )}
+          {dayRoute?.day_id === activeDay.id && activeDay.stops.length >= 2 && dayRoute.legs.length > 0 && (
+            <p className="text-xs text-slate-600">
+              Total travel: <span className="font-medium text-slate-800">{formatRouteDuration(dayRoute.total_duration_seconds)} &middot; {formatDistance(dayRoute.total_distance_meters)}</span>
+            </p>
+          )}
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={activeDay.stops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+              <ul aria-label={`Day ${activeDay.day_number} stops`} className="space-y-1">
+                {activeDay.stops.map((stop, idx) => {
+                  const nextStop = activeDay.stops[idx + 1];
+                  const matchedRoute = dayRoute?.day_id === activeDay.id && activeDay.stops.length >= 2 ? dayRoute : null;
+                  const leg = nextStop
+                    ? matchedRoute?.legs.find((l) => l.from_stop_id === stop.id && l.to_stop_id === nextStop.id) ?? null
+                    : null;
+                  return (
+                    <SortableStopCard key={stop.id} stop={stop} index={idx} dragDisabled={stopBusy} actionsDisabled={stopBusy}
+                      connector={nextStop ? (
+                        <LegConnector fromStop={stop} toStop={nextStop} dayDefaultMode={activeDay.default_travel_mode}
+                          leg={leg} loading={routeLoading} disabled={stopBusy}
+                          onChangeMode={(stopId, mode) => onUpdateStop(stopId, { travel_mode_to_next: mode })} />
+                      ) : null}
+                      onSelectPlace={onSelectPlace} onHoverPlace={onHoverPlace} onUpdateStop={onUpdateStop}
+                      onRemoveStop={(s) => runDayAction(() => onRemoveStop(s), "Failed to remove stop", (v) => setRemovingStopId(v ? s.id : null))} />
+                  );
+                })}
+              </ul>
+            </SortableContext>
+          </DndContext>
+        </>
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">

@@ -33,6 +33,27 @@ export interface UpdateDayStopRequest {
   travel_mode_to_next?: TravelMode | null; notes?: string | null;
 }
 
+export interface GeoJsonLineString {
+  type: "LineString";
+  coordinates: [number, number][];
+}
+
+export interface DayRouteLeg {
+  from_stop_id: string; to_stop_id: string; mode: TravelMode; provider: string; is_estimate: boolean;
+  distance_meters: number; duration_seconds: number;
+  geometry_geojson: GeoJsonLineString; external_maps_url: string;
+}
+
+export interface DayRouteResponse {
+  day_id: string; date: string; default_travel_mode: TravelMode;
+  total_distance_meters: number; total_duration_seconds: number;
+  legs: DayRouteLeg[];
+}
+
+export interface GetDayRouteOptions {
+  includeHotelAnchors?: boolean;
+}
+
 const enc = encodeURIComponent;
 
 export const listDays = (tripId: string, signal?: AbortSignal) =>
@@ -54,3 +75,8 @@ export const reorderDayStops = (dayId: string, stopIds: string[], signal?: Abort
   apiFetch<DayWithStops>(`/api/v1/days/${enc(dayId)}/stops/reorder`, {
     method: "PUT", body: JSON.stringify({ stop_ids: stopIds }), signal,
   });
+
+export const getDayRoute = (dayId: string, options?: GetDayRouteOptions, signal?: AbortSignal) => {
+  const qs = options?.includeHotelAnchors !== undefined ? `?include_hotel_anchors=${options.includeHotelAnchors}` : "";
+  return apiFetch<DayRouteResponse>(`/api/v1/days/${enc(dayId)}/route${qs}`, { signal });
+};
