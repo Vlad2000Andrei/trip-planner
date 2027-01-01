@@ -123,43 +123,37 @@ mod tests {
         matches!(r, Err(AppError::NotFound(_)))
     }
     fn req(name: &str, ci: &str, co: &str) -> CreateAccommodationRequest {
-        serde_json::from_str(&format!(
-            r#"{{"name":"{name}","check_in_date":"{ci}","check_out_date":"{co}"}}"#
-        ))
-        .unwrap()
+        let j = format!(r#"{{"name":"{name}","check_in_date":"{ci}","check_out_date":"{co}"}}"#);
+        serde_json::from_str(&j).unwrap()
     }
 
     #[tokio::test]
     async fn component_accommodations_crud_ordering_patch_and_cascade() {
         let db = TestDb::new().await;
         let p = db.pool();
+        let h = req("H", "2026-10-12", "2026-10-13");
+        let d = UpdateAccommodationRequest::default();
         assert!(nf(list_accommodations(p, "no").await) && nf(delete_accommodation(p, "no").await));
-        assert!(nf(create_accommodation(
-            p,
-            "no",
-            req("H", "2026-10-12", "2026-10-13")
-        )
-        .await));
-        assert!(nf(update_accommodation(
-            p,
-            "no",
-            UpdateAccommodationRequest::default()
-        )
-        .await));
+        assert!(
+            nf(create_accommodation(p, "no", h).await)
+                && nf(update_accommodation(p, "no", d).await)
+        );
 
-        let tr: CreateTripRequest = serde_json::from_str(
-            r#"{"title":"Kyoto","start_date":"2026-10-12","end_date":"2026-10-15"}"#,
-        )
-        .unwrap();
-        let trip = trip_service::create_trip(p, tr).await.unwrap();
+        let tr_j = r#"{"title":"Kyoto","start_date":"2026-10-12","end_date":"2026-10-15"}"#;
+        let trip =
+            trip_service::create_trip(p, serde_json::from_str::<CreateTripRequest>(tr_j).unwrap())
+                .await
+                .unwrap();
         assert!(list_accommodations(p, &trip.id).await.unwrap().is_empty());
 
         let j2 = r#"{"name":"  Zebra Ryokan  ","address":"  Gion  ","lat":35.003,"lng":135.775,"check_in_date":"2026-10-14","check_in_time":"15:00","check_out_date":"2026-10-15","check_out_time":"10:00","booking_ref":"  Z-99  ","url":"https://ryokan.example","notes":"  Tatami  "}"#;
         let a2 = create_accommodation(p, &trip.id, serde_json::from_str(j2).unwrap())
             .await
             .unwrap();
-        assert_eq!(a2.name, "Zebra Ryokan");
-        assert_eq!(a2.booking_ref.as_deref(), Some("Z-99"));
+        assert_eq!(
+            (&*a2.name, a2.booking_ref.as_deref()),
+            ("Zebra Ryokan", Some("Z-99"))
+        );
         let a1 = create_accommodation(p, &trip.id, req("Alpha Inn", "2026-10-12", "2026-10-14"))
             .await
             .unwrap();
@@ -199,8 +193,13 @@ mod tests {
 
         delete_accommodation(p, &a0.id).await.unwrap();
         let days = day_service::list_days(p, &trip.id).await.unwrap();
-        assert_eq!(days.len(), 4);
-        assert_eq!(days[0].staying_accommodations[0].accommodation.id, a1.id);
+        assert_eq!(
+            (
+                days.len(),
+                &*days[0].staying_accommodations[0].accommodation.id
+            ),
+            (4, &*a1.id)
+        );
 
         trip_service::delete_trip(p, &trip.id).await.unwrap();
         assert!(nf(list_accommodations(p, &trip.id).await));

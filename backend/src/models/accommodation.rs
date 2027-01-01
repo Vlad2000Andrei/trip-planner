@@ -3,10 +3,11 @@ use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::error::AppError;
+use crate::models::day::validate_time_hhmm_field;
+use crate::models::place::{validate_place_name, validate_place_url};
 use crate::models::trip::parse_strict_date;
 use crate::models::{
     deserialize_nullable_option, validate_bounded_optional_text, validate_coord_pair,
-    validate_http_url, validate_required_text, validate_time_hhmm_field,
 };
 
 pub const MAX_ACCOMMODATION_NAME_CHARS: usize = 200;
@@ -97,7 +98,7 @@ impl CreateAccommodationRequest {
             ));
         }
         let coords = validate_coord_pair(self.lat, self.lng, "lat", "lng")?;
-        let url = validate_http_url(self.url, "url")?;
+        let url = validate_place_url(self.url)?;
         if url
             .as_ref()
             .is_some_and(|u| u.chars().count() > MAX_URL_CHARS)
@@ -107,7 +108,7 @@ impl CreateAccommodationRequest {
             )));
         }
         Ok(Self {
-            name: validate_required_text(&self.name, "name", MAX_ACCOMMODATION_NAME_CHARS)?,
+            name: validate_place_name(&self.name)?,
             address: validate_bounded_optional_text(self.address, "address", MAX_ADDRESS_CHARS)?,
             lat: coords.map(|(la, _)| la),
             lng: coords.map(|(_, ln)| ln),

@@ -74,12 +74,12 @@ async fn accommodations_http_crud_validation_and_dynamic_day_linking() {
     let b_id = id(&ok(r, "POST", &acc_u, Some(bj.clone()), 201).await);
     let d_id = id(&ok(r, "POST", &acc_u, Some(dj), 201).await);
 
-    let listed = ok(r, "GET", &acc_u, None, 200).await;
-    let names: Vec<_> = listed
+    let names: Vec<_> = ok(r, "GET", &acc_u, None, 200)
+        .await
         .as_array()
         .unwrap()
         .iter()
-        .map(|x| x["name"].as_str().unwrap())
+        .map(|x| x["name"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(names, ["Ace Hotel Kyoto", "Day Spa", "Gion Ryokan"]);
     assert_eq!(
@@ -87,7 +87,6 @@ async fn accommodations_http_crud_validation_and_dynamic_day_linking() {
         3
     );
 
-    let mut bad_p = bj.clone();
     for (k, v) in [
         ("name", json!("  ")),
         ("check_out_date", json!("2099-10-11")),
@@ -95,48 +94,48 @@ async fn accommodations_http_crud_validation_and_dynamic_day_linking() {
         ("check_in_time", json!("25:00")),
         ("url", json!("ftp://x.com")),
     ] {
-        bad_p[k] = v;
-        let (st, _, err) = raw(r, "POST", &acc_u, Some(bad_p.clone())).await;
+        let mut bad = bj.clone();
+        bad[k] = v;
+        let (st, _, err) = raw(r, "POST", &acc_u, Some(bad)).await;
         assert_eq!(
             (st, err["error"]["code"].as_str()),
             (400, Some("VALIDATION_ERROR"))
         );
-        bad_p = bj.clone();
     }
 
     let days = ok(r, "GET", &days_u, None, 200).await;
     let da = days.as_array().unwrap();
-    fn links<'a>(d: &'a Value, k: &str) -> Vec<(&'a str, Option<bool>)> {
-        d[k].as_array()
-            .unwrap()
-            .iter()
-            .map(|s| (s["id"].as_str().unwrap(), s["is_check_in"].as_bool()))
-            .collect()
-    }
+    let link_summary: Vec<_> = da
+        .iter()
+        .map(|d| {
+            let st: Vec<_> = d["staying_accommodations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    (
+                        s["id"].as_str().unwrap(),
+                        s["is_check_in"].as_bool().unwrap(),
+                    )
+                })
+                .collect();
+            let co: Vec<_> = d["check_out_accommodations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["id"].as_str().unwrap())
+                .collect();
+            (st, co)
+        })
+        .collect();
     assert_eq!(
-        links(&da[0], "staying_accommodations"),
-        vec![(&*a_id, Some(true))]
-    );
-    assert_eq!(
-        links(&da[1], "staying_accommodations"),
-        vec![(&*a_id, Some(false))]
-    );
-    assert_eq!(
-        links(&da[1], "check_out_accommodations"),
-        vec![(&*d_id, None)]
-    );
-    assert_eq!(
-        links(&da[2], "staying_accommodations"),
-        vec![(&*b_id, Some(true))]
-    );
-    assert_eq!(
-        links(&da[2], "check_out_accommodations"),
-        vec![(&*a_id, None)]
-    );
-    assert_eq!(links(&da[3], "staying_accommodations"), vec![]);
-    assert_eq!(
-        links(&da[3], "check_out_accommodations"),
-        vec![(&*b_id, None)]
+        link_summary,
+        vec![
+            (vec![(&*a_id, true)], vec![]),
+            (vec![(&*a_id, false)], vec![&*d_id]),
+            (vec![(&*b_id, true)], vec![&*a_id]),
+            (vec![], vec![&*b_id]),
+        ]
     );
 
     let pj = json!({"name":"Nishiki","category":"food","lat":35.0,"lng":135.7});
@@ -173,9 +172,11 @@ async fn accommodations_http_crud_validation_and_dynamic_day_linking() {
     let up = json!({"lat":null,"lng":null,"booking_ref":null,"check_out_date":"2099-10-15"});
     let patched = ok(r, "PATCH", &au, Some(up), 200).await;
     assert!(
-        patched["lat"].is_null() && patched["lng"].is_null() && patched["booking_ref"].is_null()
+        patched["lat"].is_null()
+            && patched["lng"].is_null()
+            && patched["booking_ref"].is_null()
+            && patched["check_out_date"] == "2099-10-15"
     );
-    assert_eq!(patched["check_out_date"], "2099-10-15");
     assert_eq!(
         ok(r, "GET", &days_u, None, 200).await[2]["staying_accommodations"]
             .as_array()
@@ -187,15 +188,20 @@ async fn accommodations_http_crud_validation_and_dynamic_day_linking() {
     ok(r, "DELETE", &au, None, 204).await;
     assert_eq!(raw(r, "PATCH", &au, Some(json!({}))).await.0, 404);
     let after = ok(r, "GET", &days_u, None, 200).await;
-    assert_eq!(after[0]["staying_accommodations"], json!([]));
-    assert_eq!(after[0]["stops"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (
+            &after[0]["staying_accommodations"],
+            after[0]["stops"].as_array().unwrap().len()
+        ),
+        (&json!([]), 1)
+    );
 
     ok(r, "DELETE", &format!("/api/v1/trips/{tid}"), None, 204).await;
-    let (bu, bi) = (
+    let (bu, bi, mi) = (
         "/api/v1/trips/bad/accommodations",
         "/api/v1/accommodations/bad",
+        "/api/v1/accommodations/00000000-0000-0000-0000-000000000000",
     );
-    let mi = "/api/v1/accommodations/00000000-0000-0000-0000-000000000000";
     for (m, u, b, exp) in [
         ("GET", bu, None, 400),
         ("POST", bu, Some(bj.clone()), 400),

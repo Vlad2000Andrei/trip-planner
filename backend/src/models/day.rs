@@ -8,7 +8,7 @@ use crate::models::accommodation::{Accommodation, DayStayingAccommodation};
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
 use crate::models::{
     db_enum, deserialize_nullable_option, validate_bounded_optional_text,
-    validate_positive_duration, validate_time_hhmm_field,
+    validate_positive_duration,
 };
 
 pub const MAX_DAY_TITLE_CHARS: usize = 200;
@@ -124,6 +124,23 @@ pub struct ValidatedStopFields {
     pub duration_min: Option<i64>,
     pub travel_mode_to_next: Option<TravelMode>,
     pub notes: Option<String>,
+}
+
+/// Validates a strict 24-hour `HH:MM` wall-clock string (`00:00`–`23:59`) for a named field.
+pub fn validate_time_hhmm_field(raw: &str, field: &str) -> Result<String, AppError> {
+    let s = raw.trim();
+    let b = s.as_bytes();
+    let ok =
+        b.len() == 5 && b[2] == b':' && [b[0], b[1], b[3], b[4]].iter().all(u8::is_ascii_digit);
+    if ok
+        && ((b[0] - b'0') * 10 + (b[1] - b'0')) <= 23
+        && ((b[3] - b'0') * 10 + (b[4] - b'0')) <= 59
+    {
+        return Ok(s.to_owned());
+    }
+    Err(AppError::validation(format!(
+        "invalid {field} {raw:?}; expected HH:MM (00:00-23:59)"
+    )))
 }
 
 /// Validates a strict 24-hour `HH:MM` wall-clock string (`00:00`–`23:59`).
