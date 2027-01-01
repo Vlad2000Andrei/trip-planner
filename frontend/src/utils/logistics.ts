@@ -1,4 +1,5 @@
 import type { Accommodation, CreateAccommodationRequest, CreateTransportRequest, Transport, TransportMode, UpdateAccommodationRequest, UpdateTransportRequest } from "../api/logistics";
+import type { MapsTarget } from "./mapsLinks";
 import { isSafeHttpUrl } from "./places";
 import { parseStrictUtcMs } from "./tripForm";
 import { formatCount, formatTripDateRange } from "./trips";
@@ -155,6 +156,28 @@ const isFinitePair = (lat: number | null, lng: number | null): lat is number => 
 export const getTransportFocusPoint = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">): { lat: number; lng: number } | null =>
   isFinitePair(t.departure_lat, t.departure_lng) ? { lat: t.departure_lat, lng: t.departure_lng! } : isFinitePair(t.arrival_lat, t.arrival_lng) ? { lat: t.arrival_lat, lng: t.arrival_lng! } : null;
 export const hasAnyTransportCoords = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">) => getTransportFocusPoint(t) !== null;
+
+export interface TransportHubTarget {
+  kind: "departure" | "arrival";
+  roleLabel: string;
+  hubLabel: string;
+  target: MapsTarget;
+}
+
+/** Extracts geocoded departure/arrival hub targets for external Maps deep-links. */
+export function getTransportHubTargets(
+  t: Pick<Transport, "title" | "departure_location" | "departure_lat" | "departure_lng" | "arrival_location" | "arrival_lat" | "arrival_lng">,
+): TransportHubTarget[] {
+  const specs = [
+    { kind: "departure", roleLabel: "Departure", loc: t.departure_location, lat: t.departure_lat, lng: t.departure_lng },
+    { kind: "arrival", roleLabel: "Arrival", loc: t.arrival_location, lat: t.arrival_lat, lng: t.arrival_lng },
+  ] as const;
+  return specs.flatMap(({ kind, roleLabel, loc, lat, lng }) => {
+    if (!isFinitePair(lat, lng)) return [];
+    const trimmed = loc?.trim();
+    return [{ kind, roleLabel, hubLabel: trimmed || roleLabel, target: { name: trimmed || t.title, lat, lng } }];
+  });
+}
 
 export const transportToFormValues = (t?: Transport | null): TransportFormValues => ({
   mode: t?.mode ?? "flight", title: t?.title ?? "", carrier: t?.carrier ?? "", referenceNumber: t?.reference_number ?? "", bookingRef: t?.booking_ref ?? "",

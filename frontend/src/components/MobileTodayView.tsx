@@ -26,10 +26,10 @@ const ROLE_LABELS: Record<TransportDayRole, { label: string; cls: string }> = {
   same_day: { label: "Same day", cls: "bg-sky-50 text-sky-700 ring-sky-600/20" },
 };
 
-const TOUCH_BTN_CLS = "min-h-[44px] min-w-[44px] px-3 py-2 text-xs";
+export const MOBILE_TOUCH_BTN_CLS = "min-h-[44px] min-w-[44px] px-3 py-2 text-xs";
 const LINK_CLS = "inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium hover:bg-slate-50";
 
-function MapsLinkPair({ target, label, mode }: { target: MapsTarget; label: string; mode?: TravelMode }) {
+export function MapsLinkPair({ target, label, mode }: { target: MapsTarget; label: string; mode?: TravelMode }) {
   const { googleUrl, appleUrl } = buildMapsLinks(target, mode);
   if (!googleUrl && !appleUrl) return null;
   return (
@@ -115,7 +115,7 @@ export function MobileTodayView({ days, activeDayId, dayRoute = null, todayIso, 
               {timeText && <p className="text-slate-600">{timeText}</p>}
               {stay.address && <p className="break-words text-slate-600">{stay.address}</p>}
               <div className="flex flex-wrap items-center gap-2">
-                {stay.booking_ref && <CopyButton text={stay.booking_ref} label={stay.booking_ref} ariaLabel={`Copy booking reference for ${stay.name}`} className={TOUCH_BTN_CLS} />}
+                {stay.booking_ref && <CopyButton text={stay.booking_ref} label={stay.booking_ref} ariaLabel={`Copy booking reference for ${stay.name}`} className={MOBILE_TOUCH_BTN_CLS} />}
                 <MapsLinkPair target={stay} label={stay.name} />
               </div>
             </div>
@@ -137,7 +137,7 @@ export function MobileTodayView({ days, activeDayId, dayRoute = null, todayIso, 
                 </div>
                 <p className="break-words text-sm font-semibold text-slate-900">{t.title}</p>
                 <p className="break-words text-slate-600">{formatTransportSchedule(t)}{routeText ? ` · ${routeText}` : ""}</p>
-                {t.booking_ref && <CopyButton text={t.booking_ref} label={t.booking_ref} ariaLabel={`Copy booking reference for ${t.title}`} className={TOUCH_BTN_CLS} />}
+                {t.booking_ref && <CopyButton text={t.booking_ref} label={t.booking_ref} ariaLabel={`Copy booking reference for ${t.title}`} className={MOBILE_TOUCH_BTN_CLS} />}
               </div>
             );
           })}

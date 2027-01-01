@@ -9,6 +9,7 @@ import {
   formatTransportRoute,
   formatTransportSchedule,
   getTransportFocusPoint,
+  getTransportHubTargets,
   getTransportModeMeta,
   hasAnyTransportCoords,
   hasStayCoords,
@@ -99,6 +100,20 @@ describe("logistics utils", () => {
     expect(getTransportFocusPoint(mkTransport({ departure_lat: 0, departure_lng: 0 }))).toEqual({ lat: 0, lng: 0 });
     expect(getTransportFocusPoint(mkTransport({ departure_lat: null, departure_lng: null }))).toEqual({ lat: 34.9858, lng: 135.7588 });
     expect(hasAnyTransportCoords(mkTransport({ departure_lat: null, departure_lng: null, arrival_lat: null, arrival_lng: null }))).toBe(false);
+  });
+
+  it("extracts geocoded transport hub MapsTargets including (0, 0) and omits ungeocoded hubs", () => {
+    expect(getTransportHubTargets(mkTransport())).toEqual([
+      { kind: "departure", roleLabel: "Departure", hubLabel: "Tokyo Station", target: { name: "Tokyo Station", lat: 35.6812, lng: 139.7671 } },
+      { kind: "arrival", roleLabel: "Arrival", hubLabel: "Kyoto Station", target: { name: "Kyoto Station", lat: 34.9858, lng: 135.7588 } },
+    ]);
+    expect(getTransportHubTargets(mkTransport({ departure_lat: 0, departure_lng: 0, departure_location: "  ", arrival_lat: null, arrival_lng: null }))).toEqual([
+      { kind: "departure", roleLabel: "Departure", hubLabel: "Departure", target: { name: "Tokyo → Kyoto Shinkansen", lat: 0, lng: 0 } },
+    ]);
+    expect(getTransportHubTargets(mkTransport({ departure_lat: null, departure_lng: null, arrival_location: null }))).toEqual([
+      { kind: "arrival", roleLabel: "Arrival", hubLabel: "Arrival", target: { name: "Tokyo → Kyoto Shinkansen", lat: 34.9858, lng: 135.7588 } },
+    ]);
+    expect(getTransportHubTargets(mkTransport({ departure_lat: null, departure_lng: null, arrival_lat: null, arrival_lng: null }))).toEqual([]);
   });
 
   it("validates valid geocoded, single-hub, overnight, and ungeocoded transport forms", () => {
