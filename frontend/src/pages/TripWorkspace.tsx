@@ -2,12 +2,15 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Calendar, Compass, Loader2, Plus, RefreshCw } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, isAbortError } from "../api/client";
+import { deleteDayStop, listDays, reorderDayStops, updateDay, updateDayStop, type DayStop, type DayWithStops, type UpdateDayRequest, type UpdateDayStopRequest } from "../api/days";
 import { deletePlace, listPlaces, type Place } from "../api/places";
 import { getTrip, type TripSummary } from "../api/trips";
+import { DayPlannerPanel } from "../components/DayPlannerPanel";
 import { PlaceFormModal } from "../components/PlaceFormModal";
 import { ShortlistPanel } from "../components/ShortlistPanel";
 import { TripMap } from "../components/TripMap";
 import { DEFAULT_MAP_ZOOM } from "../components/mapConfig";
+import { removeStopFromDay, removeStopFromPlaces } from "../utils/days";
 import { formatTripDateRange } from "../utils/trips";
 
 export type WorkspaceTab = "day-planner" | "shortlists" | "logistics";
@@ -23,17 +26,10 @@ const TABS: readonly { id: WorkspaceTab; label: string }[] = [
   { id: "logistics", label: "Logistics" },
 ];
 
-const PLACEHOLDERS: Record<"day-planner" | "logistics", { title: string; milestone: string; detail: string }> = {
-  "day-planner": {
-    title: "Day Planner",
-    milestone: "Milestone 3",
-    detail: "Day-by-day itinerary, drag-and-drop stop ordering, and travel routes arrive in",
-  },
-  logistics: {
-    title: "Logistics",
-    milestone: "Milestone 4",
-    detail: "Accommodations, transport bookings, and confirmation references arrive in",
-  },
+const LOGISTICS_PLACEHOLDER = {
+  title: "Logistics",
+  milestone: "Milestone 4",
+  detail: "Accommodations, transport bookings, and confirmation references arrive in",
 };
 
 function RetryAlert({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -63,13 +59,21 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [placesLoading, setPlacesLoading] = useState(true);
   const [placesError, setPlacesError] = useState<string | null>(null);
   const [placesReloadToken, setPlacesReloadToken] = useState(0);
+  const [days, setDays] = useState<DayWithStops[]>([]);
+  const [daysLoading, setDaysLoading] = useState(true);
+  const [daysError, setDaysError] = useState<string | null>(null);
+  const [daysReloadToken, setDaysReloadToken] = useState(0);
+  const [activeDayId, setActiveDayId] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
   const [dropPinMode, setDropPinMode] = useState(false);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null; initialCoords?: { lat: number; lng: number } | null } | null>(null);
   const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
+  const daysRef = useRef<DayWithStops[]>(days);
+  daysRef.current = days;
+  const reorderSeqRef = useRef<Record<string, number>>({});
 
-  useEffect(() => { setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null); }, [tripId]);
+  useEffect(() => { setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null); setActiveDayId(null); }, [tripId]);
 
   useEffect(() => {
     if (!tripId) {
@@ -110,6 +114,29 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     return () => controller.abort();
   }, [tripId, tripReloadToken, placesReloadToken]);
 
+  useEffect(() => {
+    if (!tripId) {
+      setDays([]); setDaysLoading(false); setDaysError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setDays([]); setDaysLoading(true); setDaysError(null);
+    listDays(tripId, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setDays(data);
+        setActiveDayId((cur) => (cur && data.some((d) => d.id === cur) ? cur : data[0]?.id ?? null));
+        setDaysLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted && !isAbortError(err)) {
+          setDaysError(err instanceof ApiError ? err.message : "Unable to load trip days");
+          setDaysLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [tripId, tripReloadToken, daysReloadToken]);
+
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     const keyMap: Record<string, number> = {
       ArrowRight: (idx + 1) % TABS.length, ArrowLeft: (idx - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1,
@@ -131,7 +158,9 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   };
 
   const handlePlaceSaved = (saved: Place) => {
+    const { scheduled_days: _, ...stopPlace } = saved;
     setPlaces((prev) => (prev.some((p) => p.id === saved.id) ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]));
+    setDays((prev) => prev.map((d) => ({ ...d, stops: d.stops.map((s) => (s.place_id === saved.id ? { ...s, place: stopPlace } : s)) })));
     setSelectedPlaceId(saved.id);
     setPlaceModal(null);
   };
@@ -139,7 +168,53 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const handleDeletePlace = async (place: Place) => {
     await deletePlace(place.id);
     setPlaces((prev) => prev.filter((p) => p.id !== place.id));
+    setDays((prev) => prev.map((d) => ({
+      ...d,
+      stops: d.stops.filter((s) => s.place_id !== place.id).map((s, position) => ({ ...s, position })),
+    })));
     setSelectedPlaceId((cur) => (cur === place.id ? null : cur));
+  };
+
+  const handleUpdateDay = async (dayId: string, payload: UpdateDayRequest) => {
+    const updated = await updateDay(dayId, payload);
+    setDays((prev) => prev.map((d) => (
+      d.id === dayId
+        ? { ...d, title: updated.title, default_travel_mode: updated.default_travel_mode, notes: updated.notes, updated_at: updated.updated_at }
+        : d
+    )));
+  };
+
+  const handleUpdateStop = async (stopId: string, payload: UpdateDayStopRequest) => {
+    const updated = await updateDayStop(stopId, payload);
+    setDays((prev) => prev.map((d) => (d.id === updated.day_id ? { ...d, stops: d.stops.map((s) => (s.id === stopId ? updated : s)) } : d)));
+  };
+
+  const handleRemoveStop = async (stop: DayStop) => {
+    await deleteDayStop(stop.id);
+    setDays((prev) => prev.map((d) => (d.id === stop.day_id ? removeStopFromDay(d, stop.id) : d)));
+    setPlaces((prev) => removeStopFromPlaces(prev, stop.id));
+  };
+
+  const handleReorderStops = async (dayId: string, nextStops: DayStop[]) => {
+    const seq = (reorderSeqRef.current[dayId] ?? 0) + 1;
+    reorderSeqRef.current[dayId] = seq;
+    const prevIds = (daysRef.current.find((d) => d.id === dayId)?.stops ?? []).map((s) => s.id);
+    setDays((prev) => prev.map((d) => (d.id === dayId ? { ...d, stops: nextStops } : d)));
+    try {
+      const updated = await reorderDayStops(dayId, nextStops.map((s) => s.id));
+      if (reorderSeqRef.current[dayId] === seq) setDays((prev) => prev.map((d) => (d.id === dayId ? updated : d)));
+    } catch (err) {
+      if (reorderSeqRef.current[dayId] === seq) {
+        setDays((prev) => prev.map((d) => {
+          if (d.id !== dayId) return d;
+          const byId = new Map(d.stops.map((s) => [s.id, s]));
+          const restored = prevIds.map((id) => byId.get(id)).filter((s): s is DayStop => Boolean(s));
+          const extras = d.stops.filter((s) => !prevIds.includes(s.id));
+          return { ...d, stops: [...restored, ...extras].map((s, position) => ({ ...s, position })) };
+        }));
+      }
+      throw err;
+    }
   };
 
   const tripCenter =
@@ -211,11 +286,38 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
               <RetryAlert message={tripError.message} onRetry={() => setTripReloadToken((n) => n + 1)} />
             )}
 
-            {!tripLoading && !tripError && trip && activeTab !== "shortlists" && (
+            {!tripLoading && !tripError && trip && activeTab === "day-planner" && (
+              <div className="space-y-3">
+                {daysLoading && (
+                  <div role="status" aria-label="Loading trip days" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />
+                    Loading trip days...
+                  </div>
+                )}
+                {!daysLoading && daysError && (
+                  <RetryAlert message={daysError} onRetry={() => setDaysReloadToken((n) => n + 1)} />
+                )}
+                {!daysLoading && !daysError && (
+                  <DayPlannerPanel
+                    days={days}
+                    activeDayId={activeDayId}
+                    onSelectDay={setActiveDayId}
+                    onUpdateDay={handleUpdateDay}
+                    onUpdateStop={handleUpdateStop}
+                    onRemoveStop={handleRemoveStop}
+                    onReorderStops={handleReorderStops}
+                    onSelectPlace={(placeId) => setSelectedPlaceId(placeId)}
+                    onHoverPlace={setHoveredPlaceId}
+                  />
+                )}
+              </div>
+            )}
+
+            {!tripLoading && !tripError && trip && activeTab === "logistics" && (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
-                <h3 className="text-sm font-semibold text-slate-900">{PLACEHOLDERS[activeTab].title}</h3>
+                <h3 className="text-sm font-semibold text-slate-900">{LOGISTICS_PLACEHOLDER.title}</h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  {PLACEHOLDERS[activeTab].detail} <span className="font-medium text-slate-800">{PLACEHOLDERS[activeTab].milestone}</span>.
+                  {LOGISTICS_PLACEHOLDER.detail} <span className="font-medium text-slate-800">{LOGISTICS_PLACEHOLDER.milestone}</span>.
                 </p>
               </div>
             )}
