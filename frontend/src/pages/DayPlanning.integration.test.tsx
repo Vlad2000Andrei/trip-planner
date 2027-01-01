@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import * as maplibregl from "maplibre-gl";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DayRouteResponse, DayStop, DayWithStops, TravelMode } from "../api/days";
@@ -156,5 +157,70 @@ describe("Day planning PullShortlist & LegConnector integration", () => {
     } finally {
       rectSpy.mockRestore();
     }
+  });
+
+  it("updates map route layer when switching days and schedules nearby unscheduled pin via Add to Day", async () => {
+    const user = userEvent.setup();
+    const p1 = mkPlace("p-1", "Nishiki Market", "food", 35.005, 135.7649, true);
+    const p2 = mkPlace("p-2", "Weekenders Coffee", "coffee", 35.006, 135.763);
+    const p3 = { ...mkPlace("p-3", "Kiyomizu-dera", "activity", 34.9949, 135.785), scheduled_days: [{ day_id: "d-2", date: "2099-10-13", day_number: 2, stop_id: "s-21" }] };
+    const p4 = { ...mkPlace("p-4", "Gion Corner", "activity", 35.003, 135.775), scheduled_days: [{ day_id: "d-2", date: "2099-10-13", day_number: 2, stop_id: "s-22" }] };
+    const days: DayWithStops[] = [
+      { id: "d-1", trip_id: "trip-kyoto", date: "2099-10-12", day_number: 1, title: null, default_travel_mode: "walk", notes: null, stops: [{ id: "s-1", day_id: "d-1", place_id: "p-1", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: ts, updated_at: ts }], staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: ts, updated_at: ts },
+      {
+        id: "d-2", trip_id: "trip-kyoto", date: "2099-10-13", day_number: 2, title: null, default_travel_mode: "bike", notes: null,
+        stops: [
+          { id: "s-21", day_id: "d-2", place_id: "p-3", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p3, created_at: ts, updated_at: ts },
+          { id: "s-22", day_id: "d-2", place_id: "p-4", position: 1, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p4, created_at: ts, updated_at: ts },
+        ],
+        staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: ts, updated_at: ts,
+      },
+    ];
+
+    fetchMock.mockImplementation((input, init) => {
+      const [url, method] = [urlOf(input), init?.method ?? "GET"];
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(trip));
+      if (url === "/api/v1/trips/trip-kyoto/places") return Promise.resolve(json([p1, p2, p3, p4]));
+      if (url === "/api/v1/trips/trip-kyoto/days") return Promise.resolve(json(days));
+      if (url === "/api/v1/days/d-1/stops" && method === "POST") {
+        const stop: DayStop = { id: "s-2", day_id: "d-1", place_id: "p-2", position: 1, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p2, created_at: ts, updated_at: ts };
+        days[0].stops.push(stop);
+        return Promise.resolve(json(stop, 201));
+      }
+      if (url === "/api/v1/days/d-1/route") {
+        return Promise.resolve(json({ day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk", total_distance_meters: 240, total_duration_seconds: 180, legs: [{ from_stop_id: "s-1", to_stop_id: "s-2", mode: "walk", provider: "valhalla", is_estimate: false, distance_meters: 240, duration_seconds: 180, geometry_geojson: { type: "LineString", coordinates: [[135.7649, 35.005], [135.763, 35.006]] }, external_maps_url: "https://maps.google.com" }] } satisfies DayRouteResponse));
+      }
+      if (url === "/api/v1/days/d-2/route") {
+        return Promise.resolve(json({ day_id: "d-2", date: "2099-10-13", default_travel_mode: "bike", total_distance_meters: 1400, total_duration_seconds: 360, legs: [{ from_stop_id: "s-21", to_stop_id: "s-22", mode: "bike", provider: "valhalla", is_estimate: false, distance_meters: 1400, duration_seconds: 360, geometry_geojson: { type: "LineString", coordinates: [[135.785, 34.9949], [135.775, 35.003]] }, external_maps_url: "https://maps.google.com" }] } satisfies DayRouteResponse));
+      }
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    render(<MemoryRouter initialEntries={["/trips/trip-kyoto"]}><Routes><Route path="/trips/:tripId" element={<TripWorkspace initialTab="day-planner" />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText("Nishiki Market")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^selected day$/i }));
+    await user.click(screen.getByRole("tab", { name: /day 2/i }));
+    expect(await screen.findByText(/bike · 6 min · 1\.4 km/i)).toBeInTheDocument();
+
+    const map = vi.mocked(maplibregl.Map).mock.results[0]!.value as ReturnType<typeof import("../test/setup").createMockMapInstance>;
+    await waitFor(() => {
+      const src = map.getSource("day-route-source") as { data?: { features?: Array<{ properties?: { mode?: string } }> } } | undefined;
+      expect(src?.data?.features?.[0]?.properties?.mode).toBe("bike");
+    });
+
+    await user.click(screen.getByRole("tab", { name: /day 1/i }));
+    await user.click(screen.getByRole("button", { name: /^day \+ nearby unscheduled$/i }));
+    const nearPin = vi.mocked(maplibregl.Marker).mock.results.map((r) => r.value.getElement().querySelector("button") as HTMLButtonElement).find((b) => b.dataset.placeId === "p-2")!;
+    await user.click(nearPin);
+    await user.click(within(screen.getByRole("dialog", { name: "Weekenders Coffee" })).getByRole("button", { name: /add to day/i }));
+
+    expect(await screen.findByText(/walk · 3 min · 240 m/i)).toBeInTheDocument();
+    await waitFor(() => {
+      const src = map.getSource("day-route-source") as { data?: { features?: Array<{ properties?: { mode?: string } }> } } | undefined;
+      expect(src?.data?.features?.[0]?.properties?.mode).toBe("walk");
+    });
+    await user.click(screen.getByRole("tab", { name: "Shortlists" }));
+    expect(within(screen.getByText("Weekenders Coffee").closest("li")!).getByText("Day 1")).toBeInTheDocument();
   });
 });
