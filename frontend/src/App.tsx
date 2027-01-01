@@ -45,7 +45,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 shadow-xs">
+      <header className="flex items-center justify-between border-b border-slate-200 bg-white pt-[calc(0.75rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-3 pl-[calc(1rem+env(safe-area-inset-left))] shadow-xs">
         <Link to="/" className="flex items-center gap-2.5 hover:opacity-85">
           <Compass className="h-6 w-6 text-sky-600" aria-hidden="true" />
           <h1 className="text-lg font-semibold tracking-tight text-slate-900">

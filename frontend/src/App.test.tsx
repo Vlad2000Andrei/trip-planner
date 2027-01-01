@@ -43,6 +43,10 @@ describe("App", () => {
     renderApp("/");
 
     expect(screen.getByRole("heading", { name: /trip planner/i })).toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(header.className).toContain("env(safe-area-inset-top)");
+    expect(header.className).toContain("env(safe-area-inset-left)");
+    expect(header.className).toContain("env(safe-area-inset-right)");
     const apiStatus = screen.getByRole("status", { name: /api status/i });
     expect(apiStatus).toHaveTextContent(/checking api/i);
 

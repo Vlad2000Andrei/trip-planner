@@ -244,8 +244,15 @@ describe("TripWorkspace", () => {
     missing.unmount();
 
     renderWorkspace();
+    const workspaceHeader = screen.getByRole("banner");
+    expect(workspaceHeader.className).toContain("pl-[calc(1rem+env(safe-area-inset-left))]");
+    expect(workspaceHeader.className).toContain("pr-[calc(1rem+env(safe-area-inset-right))]");
     expect(await screen.findByRole("navigation", { name: /mobile navigation/i })).toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: /workspace sections/i })).not.toBeInTheDocument();
+    const mobileContent = workspaceHeader.nextElementSibling?.firstElementChild as HTMLElement;
+    expect(mobileContent.className).toContain("pl-[calc(1rem+env(safe-area-inset-left))]");
+    expect(mobileContent.className).toContain("pr-[calc(1rem+env(safe-area-inset-right))]");
+    expect(mobileContent.className).toContain("pb-[calc(5rem+env(safe-area-inset-bottom))]");
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/days unavailable/i);

@@ -137,4 +137,17 @@ describe("TripsHome", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("link", { name: /kyoto autumn/i })).not.toBeInTheDocument();
   });
+
+  it("applies horizontal and bottom safe-area inset padding for standalone PWAs", async () => {
+    fetchMock.mockResolvedValueOnce(json([]));
+    const { container } = renderTripsHome();
+    await screen.findByRole("heading", { name: /no trips yet/i });
+
+    const scrollContainer = container.firstElementChild as HTMLElement;
+    expect(scrollContainer.className).toContain("pl-[env(safe-area-inset-left)]");
+    expect(scrollContainer.className).toContain("pr-[env(safe-area-inset-right)]");
+
+    const innerContainer = scrollContainer.firstElementChild as HTMLElement;
+    expect(innerContainer.className).toContain("pb-[calc(2rem+env(safe-area-inset-bottom))]");
+  });
 });

@@ -84,8 +84,8 @@ export function TripsHome({ onCreateTrip, onEditTrip }: TripsHomeProps) {
   const grouped = groupTripsByStatus(trips);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+      <div className="mx-auto max-w-5xl px-4 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:px-6">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Your Trips</h2>

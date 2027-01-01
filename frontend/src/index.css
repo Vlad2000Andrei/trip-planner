@@ -1,1 +1,15 @@
 @import "tailwindcss";
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: #f8fafc;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #f8fafc;
+    -webkit-tap-highlight-color: transparent;
+  }
+}

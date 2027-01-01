@@ -11,6 +11,9 @@ describe("MobileNav", () => {
 
     const nav = screen.getByRole("navigation", { name: /mobile navigation/i });
     expect(nav.className).toContain("fixed");
+    expect(nav.className).toContain("pb-[env(safe-area-inset-bottom)]");
+    expect(nav.className).toContain("pl-[env(safe-area-inset-left)]");
+    expect(nav.className).toContain("pr-[env(safe-area-inset-right)]");
 
     const labels = ["Today", "Map", "Shortlists", "Bookings"];
     for (const label of labels) {
