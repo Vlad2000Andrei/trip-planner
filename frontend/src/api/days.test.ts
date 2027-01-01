@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client";
-import { addDayStop, deleteDayStop, getDayRoute, listDays, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops } from "./days";
+import { addDayStop, deleteDayStop, getDayRoute, listDays, optimizeDayOrder, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops, type OptimizeDayResponse } from "./days";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const ts = "2026-05-01T00:00:00Z";
@@ -75,5 +75,29 @@ describe("days API client", () => {
     fetchMock.mockResolvedValueOnce(json(route));
     await getDayRoute("day/1", { includeHotelAnchors: true });
     expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/days/day%2F1/route?include_hotel_anchors=true", expect.any(Object));
+  });
+
+  it("optimizeDayOrder sends apply/include_hotel_anchors query params and propagates 409/502 errors", async () => {
+    const resp: OptimizeDayResponse = {
+      day_id: "day-1", applied: false, unchanged: false,
+      current_stop_ids: ["s-1", "s-2"], optimized_stop_ids: ["s-2", "s-1"],
+      current_distance_meters: 2400, current_duration_seconds: 1800,
+      optimized_distance_meters: 1500, optimized_duration_seconds: 1100,
+      saved_distance_meters: 900, saved_duration_seconds: 700,
+      stops: [sampleStop],
+    };
+    const c = new AbortController();
+    fetchMock.mockResolvedValueOnce(json(resp));
+    expect(await optimizeDayOrder("day/1", undefined, c.signal)).toEqual(resp);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/days/day%2F1/optimize?apply=false", expect.objectContaining({ method: "POST", signal: c.signal }));
+
+    fetchMock.mockResolvedValueOnce(json({ ...resp, applied: true }));
+    await optimizeDayOrder("day/1", { apply: true, include_hotel_anchors: true });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/days/day%2F1/optimize?apply=true&include_hotel_anchors=true", expect.objectContaining({ method: "POST" }));
+
+    fetchMock.mockResolvedValueOnce(json({ error: { code: "STOPS_CHANGED", message: "Stops changed" } }, 409));
+    await expect(optimizeDayOrder("day-1", { apply: true })).rejects.toMatchObject({ status: 409, code: "STOPS_CHANGED" });
+    fetchMock.mockResolvedValueOnce(json({ error: { code: "BAD_GATEWAY", message: "Valhalla down" } }, 502));
+    await expect(optimizeDayOrder("day-1")).rejects.toMatchObject({ status: 502, code: "BAD_GATEWAY" });
   });
 });

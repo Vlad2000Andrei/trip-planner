@@ -121,4 +121,23 @@ describe("DayPlannerPanel", () => {
       rectSpy.mockRestore();
     }
   });
+
+  it("disables Optimize Day Order with helper text when < 3 stops and enables it when >= 3 stops", async () => {
+    const user = userEvent.setup();
+    const onOptimizeDay = vi.fn();
+    const { rerender } = render(<DayPlannerPanel days={days} activeDayId="d-1" onSelectDay={vi.fn()} onUpdateDay={vi.fn()} onUpdateStop={vi.fn()} onRemoveStop={vi.fn()} onReorderStops={vi.fn()} onOptimizeDay={onOptimizeDay} />);
+
+    expect(screen.getByRole("button", { name: /optimize day order/i })).toBeDisabled();
+    expect(screen.getByText(/add at least 3 stops to optimize route order/i)).toBeInTheDocument();
+
+    const stopC: DayStop = { ...stopB, id: "s-3", place_id: "p-3", position: 2, place: { ...stopB.place, id: "p-3", name: "Kiyomizu-dera" } };
+    const threeStopDays = [{ ...days[0], stops: [stopA, stopB, stopC] }, days[1]];
+    rerender(<DayPlannerPanel days={threeStopDays} activeDayId="d-1" onSelectDay={vi.fn()} onUpdateDay={vi.fn()} onUpdateStop={vi.fn()} onRemoveStop={vi.fn()} onReorderStops={vi.fn()} onOptimizeDay={onOptimizeDay} />);
+
+    const optBtn = screen.getByRole("button", { name: /optimize day order/i });
+    expect(optBtn).toBeEnabled();
+    expect(screen.queryByText(/add at least 3 stops to optimize route order/i)).not.toBeInTheDocument();
+    await user.click(optBtn);
+    expect(onOptimizeDay).toHaveBeenCalledTimes(1);
+  });
 });
