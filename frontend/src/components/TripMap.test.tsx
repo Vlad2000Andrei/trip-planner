@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as maplibregl from "maplibre-gl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DayRouteResponse, DayWithStops } from "../api/days";
 import type { Place } from "../api/places";
 import { TripMap } from "./TripMap";
 
@@ -173,5 +174,97 @@ describe("TripMap", () => {
     rerender(<TripMap places={[place]} dropPinMode={false} onToggleDropPin={onToggleDropPin} onDropPin={onDropPin} />);
     expect(map.getCanvas().style.cursor).toBe("");
     expect(map.off).toHaveBeenCalledWith("click", handler);
+  });
+
+  it("toggles filter modes, renders numbered pins, syncs/clears mode-styled route layers, and handles style load & unmount", async () => {
+    const user = userEvent.setup();
+    const p1 = makePlace({ id: "p-1", name: "Nishiki Market", category: "food", lat: 35.005, lng: 135.7649 });
+    const p2 = makePlace({ id: "p-2", name: "Weekenders Coffee", category: "coffee", lat: 35.006, lng: 135.763 });
+    const pFar = makePlace({ id: "p-3", name: "Arashiyama", category: "activity", lat: 35.017, lng: 135.6713, scheduled_days: [] });
+    const ts = "2026-05-01T00:00:00Z";
+    const day1: DayWithStops = {
+      id: "d-1", trip_id: "t-1", date: "2099-10-12", day_number: 1, title: null, default_travel_mode: "walk", notes: null,
+      stops: [
+        { id: "s-1", day_id: "d-1", place_id: "p-1", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: ts, updated_at: ts },
+        { id: "s-2", day_id: "d-1", place_id: "p-2", position: 1, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p2, created_at: ts, updated_at: ts },
+      ],
+      staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: ts, updated_at: ts,
+    };
+    const route1: DayRouteResponse = {
+      day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk", total_distance_meters: 250, total_duration_seconds: 180,
+      legs: [{ from_stop_id: "s-1", to_stop_id: "s-2", mode: "walk", provider: "valhalla", is_estimate: false, distance_meters: 250, duration_seconds: 180, geometry_geojson: { type: "LineString", coordinates: [[135.7649, 35.005], [135.763, 35.006]] }, external_maps_url: "https://maps.google.com" }],
+    };
+
+    const { rerender, unmount } = render(<TripMap places={[p1, p2, pFar]} activeDay={null} dayRoute={null} />);
+    expect(screen.getByRole("button", { name: /^all places$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^selected day$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^day \+ nearby unscheduled$/i })).toBeDisabled();
+
+    const map = latestMap();
+    map.isStyleLoaded.mockReturnValue(false);
+
+    rerender(<TripMap places={[p1, p2, pFar]} activeDay={day1} dayRoute={route1} />);
+    await user.click(screen.getByRole("button", { name: /^selected day$/i }));
+    expect(screen.getByRole("button", { name: /^selected day$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(pinButton(0).dataset.stopNumber).toBe("1");
+    expect(pinButton(1).dataset.stopNumber).toBe("2");
+    expect(markers()[2].remove).toHaveBeenCalled();
+
+    // Style not loaded yet -> route source/layers deferred until 'load'.
+    expect(map.addSource).not.toHaveBeenCalled();
+    map.isStyleLoaded.mockReturnValue(true);
+    const loadCbs = map.on.mock.calls.filter(([ev]) => ev === "load").map(([, cb]) => cb as () => void);
+    act(() => { loadCbs.forEach((cb) => cb()); });
+
+    expect(map.addSource).toHaveBeenCalledWith("day-route-source", expect.objectContaining({ type: "geojson" }));
+    const layerIds = map.addLayer.mock.calls.map(([layer]) => (layer as { id: string }).id);
+    expect(layerIds).toEqual(expect.arrayContaining(["day-route-walk", "day-route-bike", "day-route-drive", "day-route-transit", "day-route-estimate"]));
+
+    const route2: DayRouteResponse = { ...route1, legs: [{ ...route1.legs[0], mode: "transit", is_estimate: true }] };
+    rerender(<TripMap places={[p1, p2, pFar]} activeDay={day1} dayRoute={route2} />);
+    const src = map.getSource("day-route-source") as { setData: ReturnType<typeof vi.fn>; data: { features: Array<{ properties: { mode: string; is_dashed: boolean } }> } };
+    expect(src.setData).toHaveBeenCalled();
+    expect(src.data.features[0]?.properties).toMatchObject({ mode: "transit", is_dashed: true });
+
+    // Switching back to All Places clears route data and reverts numbered badges.
+    await user.click(screen.getByRole("button", { name: /^all places$/i }));
+    expect(src.data.features).toEqual([]);
+    expect(pinButton(0).dataset.stopNumber).toBeUndefined();
+
+    unmount();
+    expect(map.removeLayer).toHaveBeenCalledWith("day-route-walk");
+    expect(map.removeSource).toHaveBeenCalledWith("day-route-source");
+  });
+
+  it("renders faded nearby unscheduled pins in Day + Nearby Unscheduled mode and supports 1-click Add to Day", async () => {
+    const user = userEvent.setup();
+    const ts = "2026-05-01T00:00:00Z";
+    const p1 = makePlace({ id: "p-1", name: "Nishiki Market", lat: 35.005, lng: 135.7649 });
+    const pNear = makePlace({ id: "p-near", name: "Nearby Cafe", category: "coffee", lat: 35.006, lng: 135.763, scheduled_days: [] });
+    const pFar = makePlace({ id: "p-far", name: "Far Temple", lat: 35.017, lng: 135.6713, scheduled_days: [] });
+    const day1: DayWithStops = {
+      id: "d-1", trip_id: "t-1", date: "2099-10-12", day_number: 1, title: null, default_travel_mode: "walk", notes: null,
+      stops: [{ id: "s-1", day_id: "d-1", place_id: "p-1", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: ts, updated_at: ts }],
+      staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: ts, updated_at: ts,
+    };
+    const onAddToDay = vi.fn().mockRejectedValueOnce(new Error("Already scheduled")).mockResolvedValueOnce(undefined);
+
+    render(<TripMap places={[p1, pNear, pFar]} activeDay={day1} onAddToDay={onAddToDay} />);
+    await user.click(screen.getByRole("button", { name: /^day \+ nearby unscheduled$/i }));
+
+    const nearbyBtn = markers().map((m) => m.getElement().querySelector("button")!).find((b) => b.dataset.placeId === "p-near")!;
+    expect(nearbyBtn.dataset.faded).toBe("true");
+    expect(nearbyBtn.style.opacity).toBe("0.55");
+    const activeMarkers = markers().filter((m) => m.remove.mock.calls.length === 0);
+    expect(activeMarkers.some((m) => m.getElement().querySelector("button")?.dataset.placeId === "p-far")).toBe(false);
+
+    await user.click(nearbyBtn);
+    const popover = screen.getByRole("dialog", { name: "Nearby Cafe" });
+    await user.click(within(popover).getByRole("button", { name: /add to day/i }));
+    expect(onAddToDay).toHaveBeenCalledWith("p-near");
+    expect(await within(popover).findByRole("alert")).toHaveTextContent(/already scheduled/i);
+
+    await user.click(within(popover).getByRole("button", { name: /add to day/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

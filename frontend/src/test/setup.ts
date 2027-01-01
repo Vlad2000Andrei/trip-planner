@@ -8,18 +8,51 @@ afterEach(() => {
 
 export function createMockMapInstance() {
   const canvas = { style: { cursor: "" } as CSSStyleDeclaration };
+  const sources = new Map<string, { type: string; data: unknown; setData: ReturnType<typeof vi.fn> }>();
+  const layers = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(e?: unknown) => void>>();
+  const off = vi.fn((ev: string, cb: (e?: unknown) => void) => {
+    listeners.get(ev)?.delete(cb);
+  });
+  const on = vi.fn((ev: string, cb: (e?: unknown) => void) => {
+    if (!listeners.has(ev)) listeners.set(ev, new Set());
+    listeners.get(ev)!.add(cb);
+  });
+  const once = vi.fn((ev: string, cb: (e?: unknown) => void) => {
+    const wrapper = (e?: unknown) => {
+      off(ev, wrapper);
+      cb(e);
+    };
+    on(ev, wrapper);
+  });
   return {
-    on: vi.fn(),
-    off: vi.fn(),
-    once: vi.fn(),
+    on,
+    off,
+    once,
     addControl: vi.fn(),
     removeControl: vi.fn(),
-    addSource: vi.fn(),
-    getSource: vi.fn(),
-    addLayer: vi.fn(),
-    getLayer: vi.fn(),
-    removeLayer: vi.fn(),
-    removeSource: vi.fn(),
+    addSource: vi.fn((id: string, source: { type: string; data: unknown }) => {
+      const entry = {
+        ...source,
+        setData: vi.fn((next: unknown) => {
+          entry.data = next;
+        }),
+      };
+      sources.set(id, entry);
+      return entry;
+    }),
+    getSource: vi.fn((id: string) => sources.get(id)),
+    addLayer: vi.fn((layer: { id: string }) => {
+      layers.set(layer.id, layer);
+    }),
+    getLayer: vi.fn((id: string) => layers.get(id)),
+    removeLayer: vi.fn((id: string) => {
+      layers.delete(id);
+    }),
+    removeSource: vi.fn((id: string) => {
+      sources.delete(id);
+    }),
+    isStyleLoaded: vi.fn(() => true),
     flyTo: vi.fn(),
     easeTo: vi.fn(),
     fitBounds: vi.fn(),

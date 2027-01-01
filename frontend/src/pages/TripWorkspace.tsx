@@ -236,12 +236,14 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     setPlaces((prev) => removeStopFromPlaces(prev, stop.id));
   };
 
-  const handleAddPlaceToDay = async (place: Place) => {
+  const handleAddPlaceIdToDay = async (placeId: string) => {
     if (!activeDay) return;
-    const stop = await addDayStop(activeDay.id, { place_id: place.id });
+    const stop = await addDayStop(activeDay.id, { place_id: placeId });
     setDays((prev) => prev.map((d) => (d.id === activeDay.id ? addStopToDay(d, stop) : d)));
     setPlaces((prev) => addStopToPlaces(prev, activeDay, stop));
   };
+
+  const handleAddPlaceToDay = (place: Place) => handleAddPlaceIdToDay(place.id);
 
   const handleReorderStops = async (dayId: string, nextStops: DayStop[]) => {
     const seq = (reorderSeqRef.current[dayId] ?? 0) + 1;
@@ -409,12 +411,15 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         <div className="relative min-h-[320px] flex-1 md:w-[60%]">
           <TripMap
             places={places}
+            activeDay={activeDay}
+            dayRoute={dayRoute}
             tripCenter={tripCenter}
             tripZoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM}
             fitKey={trip?.id ?? null}
             selectedPlaceId={selectedPlaceId}
             hoveredPlaceId={hoveredPlaceId}
             dropPinMode={dropPinMode}
+            onAddToDay={activeDay ? handleAddPlaceIdToDay : undefined}
             onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
             onHoverPlace={setHoveredPlaceId}
             onEditPlace={(p) => setPlaceModal({ place: p })}
