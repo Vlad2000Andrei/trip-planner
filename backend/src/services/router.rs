@@ -323,6 +323,11 @@ pub fn parse_valhalla_optimize_response(
         seen[idx] = true;
         ordered_indices.push(idx);
     }
+    if round_trip && ordered_indices.first() != Some(&0) {
+        return Err(gw(
+            "routing provider did not preserve round-trip start anchor",
+        ));
+    }
     let (distance_m, duration_s) = if !parsed.trip.legs.is_empty() {
         let (mut total_km, mut total_s) = (0.0_f64, 0.0_f64);
         for leg in &parsed.trip.legs {
@@ -1217,6 +1222,11 @@ mod tests {
         }
         assert!(is_bad_gw(parse(
             json!({"trip": {"locations": locs(&[0, 1, 2, 1]), "summary": sum}}),
+            3,
+            true
+        )));
+        assert!(is_bad_gw(parse(
+            json!({"trip": {"locations": locs(&[1, 0, 2, 3]), "summary": sum}}),
             3,
             true
         )));

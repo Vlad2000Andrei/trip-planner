@@ -79,8 +79,19 @@ pub struct DayRouteQuery {
     pub include_hotel_anchors: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteLegKind {
+    HotelStart,
+    #[default]
+    Stop,
+    HotelEnd,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
 pub struct DayRouteLeg {
+    #[serde(default)]
+    pub kind: RouteLegKind,
     pub from_stop_id: String,
     pub to_stop_id: String,
     pub mode: TravelMode,
@@ -209,6 +220,7 @@ mod tests {
         assert!(q_true.include_hotel_anchors);
 
         let leg = DayRouteLeg {
+            kind: RouteLegKind::Stop,
             from_stop_id: "s1".to_owned(),
             to_stop_id: "s2".to_owned(),
             mode: TravelMode::Transit,
@@ -228,11 +240,28 @@ mod tests {
             legs: vec![leg],
         };
         let json = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json["legs"][0]["kind"], json!("stop"));
         assert_eq!(json["legs"][0]["mode"], json!("transit"));
         assert_eq!(json["legs"][0]["is_estimate"], json!(true));
         let roundtrip: DayRouteResponse = serde_json::from_value(json).unwrap();
         assert_eq!(roundtrip, resp);
 
+        let mut legacy = serde_json::to_value(&resp.legs[0]).unwrap();
+        legacy.as_object_mut().unwrap().remove("kind");
+        assert_eq!(
+            serde_json::from_value::<DayRouteLeg>(legacy).unwrap().kind,
+            RouteLegKind::Stop
+        );
+        for (k, s) in [
+            (RouteLegKind::HotelStart, "\"hotel_start\""),
+            (RouteLegKind::Stop, "\"stop\""),
+            (RouteLegKind::HotelEnd, "\"hotel_end\""),
+        ] {
+            assert_eq!(serde_json::to_string(&k).unwrap(), s);
+            assert_eq!(serde_json::from_str::<RouteLegKind>(s).unwrap(), k);
+        }
+
+        let _ = RouteLegKind::schema();
         let _ = DayRouteLeg::schema();
         let _ = DayRouteResponse::schema();
     }
