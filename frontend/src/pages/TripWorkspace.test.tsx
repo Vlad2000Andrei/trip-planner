@@ -126,7 +126,7 @@ describe("TripWorkspace", () => {
 
     await user.click(dayPlannerTab);
     expect(dayPlannerTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel")).toHaveTextContent(/milestone 3/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/no trip dates set yet/i);
 
     dayPlannerTab.focus();
     await user.keyboard("{ArrowRight}{ArrowRight}");
@@ -165,7 +165,9 @@ describe("TripWorkspace", () => {
     const user = userEvent.setup();
     let placesCalls = 0;
     fetchMock.mockImplementation((input) => {
-      if (urlOf(input) === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(kyotoTrip));
+      const url = urlOf(input);
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(kyotoTrip));
+      if (url === "/api/v1/trips/trip-kyoto/days") return Promise.resolve(json([]));
       placesCalls += 1;
       return placesCalls === 1
         ? Promise.resolve(json({ error: { code: "INTERNAL", message: "Places unavailable" } }, 500))
@@ -196,13 +198,13 @@ describe("TripWorkspace", () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(signals).toHaveLength(2);
+    expect(signals).toHaveLength(3);
     expect(signals.every((s) => !s.aborted)).toBe(true);
 
     await user.click(screen.getByRole("link", { name: /switch trip/i }));
-    expect(signals[0].aborted && signals[1].aborted).toBe(true);
-    expect(signals).toHaveLength(4);
-    expect(!signals[2].aborted && !signals[3].aborted).toBe(true);
+    expect(signals[0].aborted && signals[1].aborted && signals[2].aborted).toBe(true);
+    expect(signals).toHaveLength(6);
+    expect(!signals[3].aborted && !signals[4].aborted && !signals[5].aborted).toBe(true);
 
     unmount();
     expect(signals.every((s) => s.aborted)).toBe(true);
