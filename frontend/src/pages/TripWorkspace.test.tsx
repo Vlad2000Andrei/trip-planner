@@ -198,13 +198,13 @@ describe("TripWorkspace", () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(signals).toHaveLength(4);
+    expect(signals).toHaveLength(5);
     expect(signals.every((s) => !s.aborted)).toBe(true);
 
     await user.click(screen.getByRole("link", { name: /switch trip/i }));
-    expect(signals.slice(0, 4).every((s) => s.aborted)).toBe(true);
-    expect(signals).toHaveLength(8);
-    expect(signals.slice(4, 8).every((s) => !s.aborted)).toBe(true);
+    expect(signals.slice(0, 5).every((s) => s.aborted)).toBe(true);
+    expect(signals).toHaveLength(10);
+    expect(signals.slice(5, 10).every((s) => !s.aborted)).toBe(true);
 
     unmount();
     expect(signals.every((s) => s.aborted)).toBe(true);

@@ -1,5 +1,5 @@
 import { apiFetch } from "./client";
-import type { Accommodation, DayStayingAccommodation } from "./logistics";
+import type { Accommodation, DayStayingAccommodation, DayTransport } from "./logistics";
 import type { Place } from "./places";
 
 export type TravelMode = "walk" | "bike" | "drive" | "transit";
@@ -18,7 +18,7 @@ export interface DayWithStops {
   stops: DayStop[];
   staying_accommodations: DayStayingAccommodation[];
   check_out_accommodations: Accommodation[];
-  transports: unknown[];
+  transports: DayTransport[];
   created_at: string; updated_at: string;
 }
 
