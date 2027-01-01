@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 
+pub mod accommodations;
 pub mod days;
 pub mod geo;
 pub mod health;

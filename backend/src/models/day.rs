@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::error::AppError;
+use crate::models::accommodation::{Accommodation, DayStayingAccommodation};
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
 use crate::models::{
     db_enum, deserialize_nullable_option, validate_bounded_optional_text,
-    validate_positive_duration,
+    validate_positive_duration, validate_time_hhmm_field,
 };
 
 pub const MAX_DAY_TITLE_CHARS: usize = 200;
@@ -68,8 +69,8 @@ pub struct DayWithStops {
     pub default_travel_mode: TravelMode,
     pub notes: Option<String>,
     pub stops: Vec<DayStop>,
-    pub staying_accommodations: Vec<serde_json::Value>,
-    pub check_out_accommodations: Vec<serde_json::Value>,
+    pub staying_accommodations: Vec<DayStayingAccommodation>,
+    pub check_out_accommodations: Vec<Accommodation>,
     pub transports: Vec<serde_json::Value>,
     pub created_at: String,
     pub updated_at: String,
@@ -127,19 +128,7 @@ pub struct ValidatedStopFields {
 
 /// Validates a strict 24-hour `HH:MM` wall-clock string (`00:00`–`23:59`).
 pub fn validate_time_hhmm(raw: &str) -> Result<String, AppError> {
-    let s = raw.trim();
-    let b = s.as_bytes();
-    let ok =
-        b.len() == 5 && b[2] == b':' && [b[0], b[1], b[3], b[4]].iter().all(u8::is_ascii_digit);
-    if ok
-        && ((b[0] - b'0') * 10 + (b[1] - b'0')) <= 23
-        && ((b[3] - b'0') * 10 + (b[4] - b'0')) <= 59
-    {
-        return Ok(s.to_owned());
-    }
-    Err(AppError::validation(format!(
-        "invalid start_time {raw:?}; expected HH:MM (00:00-23:59)"
-    )))
+    validate_time_hhmm_field(raw, "start_time")
 }
 
 /// Validates that `requested_ids` is an exact permutation of `existing_ids` (no missing, extra, or duplicate IDs).

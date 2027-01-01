@@ -11,6 +11,9 @@ use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
 
 use crate::config::AppConfig;
 use crate::error::{AppError, ErrorBody, ErrorResponse};
+use crate::models::accommodation::{
+    Accommodation, CreateAccommodationRequest, DayStayingAccommodation, UpdateAccommodationRequest,
+};
 use crate::models::day::{
     AddDayStopRequest, DayStop, DayStopPlace, DayWithStops, ReorderStopsRequest, TravelMode,
     UpdateDayRequest, UpdateDayStopRequest,
@@ -27,7 +30,7 @@ use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
-use crate::routes::{days, geo, places, trips};
+use crate::routes::{accommodations, days, geo, places, trips};
 use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
 use crate::services::router::{CachedFallbackRouter, OsrmRouter, RouterProvider, ValhallaRouter};
 
@@ -91,6 +94,10 @@ impl AppState {
         crate::routes::places::create_place,
         crate::routes::places::update_place,
         crate::routes::places::delete_place,
+        crate::routes::accommodations::list_accommodations,
+        crate::routes::accommodations::create_accommodation,
+        crate::routes::accommodations::update_accommodation,
+        crate::routes::accommodations::delete_accommodation,
         crate::routes::days::list_days,
         crate::routes::days::update_day,
         crate::routes::days::add_stop,
@@ -117,6 +124,10 @@ impl AppState {
         ScheduledDayRef,
         CreatePlaceRequest,
         UpdatePlaceRequest,
+        Accommodation,
+        DayStayingAccommodation,
+        CreateAccommodationRequest,
+        UpdateAccommodationRequest,
         TravelMode,
         DayStopPlace,
         DayStop,
@@ -161,6 +172,15 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/places/{id}",
             patch(places::update_place).delete(places::delete_place),
+        )
+        .route(
+            "/trips/{id}/accommodations",
+            get(accommodations::list_accommodations).post(accommodations::create_accommodation),
+        )
+        .route(
+            "/accommodations/{id}",
+            patch(accommodations::update_accommodation)
+                .delete(accommodations::delete_accommodation),
         )
         .route("/trips/{id}/days", get(days::list_days))
         .route("/days/{id}", patch(days::update_day))

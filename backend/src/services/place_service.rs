@@ -65,7 +65,10 @@ fn into_place(row: PlaceRow, scheduled_days: Vec<ScheduledDayRef>) -> Result<Pla
     })
 }
 
-async fn ensure_trip_exists(conn: &mut SqliteConnection, trip_id: &str) -> Result<(), AppError> {
+pub(crate) async fn ensure_trip_exists(
+    conn: &mut SqliteConnection,
+    trip_id: &str,
+) -> Result<(), AppError> {
     if sqlx::query_scalar::<_, i64>("SELECT 1 FROM trips WHERE id = ?1")
         .bind(trip_id)
         .fetch_optional(conn)

@@ -6,7 +6,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::error::AppError;
 use crate::models::{
     db_enum, deserialize_nullable_option, normalize_optional_text, validate_coord_pair,
-    validate_positive_duration,
+    validate_http_url, validate_positive_duration, validate_required_text,
 };
 
 pub const MAX_PLACE_NAME_CHARS: usize = 200;
@@ -114,13 +114,7 @@ pub struct ValidatedPlaceFields {
 }
 
 pub fn validate_place_name(raw: &str) -> Result<String, AppError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > MAX_PLACE_NAME_CHARS {
-        return Err(AppError::validation(format!(
-            "name must be 1..={MAX_PLACE_NAME_CHARS} characters"
-        )));
-    }
-    Ok(trimmed.to_owned())
+    validate_required_text(raw, "name", MAX_PLACE_NAME_CHARS)
 }
 
 pub fn validate_place_coords(lat: f64, lng: f64) -> Result<(f64, f64), AppError> {
@@ -129,22 +123,7 @@ pub fn validate_place_coords(lat: f64, lng: f64) -> Result<(f64, f64), AppError>
 }
 
 pub fn validate_place_url(raw: Option<String>) -> Result<Option<String>, AppError> {
-    let Some(raw_url) = raw else { return Ok(None) };
-    let trimmed = raw_url.trim();
-    if trimmed.is_empty() {
-        return Err(AppError::validation("url cannot be empty"));
-    }
-    let parsed = url::Url::parse(trimmed).map_err(|_| AppError::validation("invalid url"))?;
-    let ok = matches!(parsed.scheme(), "http" | "https")
-        && parsed.host_str().is_some_and(|h| !h.is_empty())
-        && parsed.username().is_empty()
-        && parsed.password().is_none();
-    if !ok {
-        return Err(AppError::validation(
-            "url must be a valid http:// or https:// URL without credentials",
-        ));
-    }
-    Ok(Some(trimmed.to_owned()))
+    validate_http_url(raw, "url")
 }
 
 pub fn validate_duration_min(raw: Option<i64>) -> Result<Option<i64>, AppError> {
