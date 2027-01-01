@@ -6,6 +6,23 @@ afterEach(() => {
   cleanup();
 });
 
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }),
+  });
+}
+
 export function createMockMapInstance() {
   const canvas = { style: { cursor: "" } as CSSStyleDeclaration };
   const sources = new Map<string, { type: string; data: unknown; setData: ReturnType<typeof vi.fn> }>();

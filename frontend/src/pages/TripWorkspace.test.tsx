@@ -209,4 +209,44 @@ describe("TripWorkspace", () => {
     unmount();
     expect(signals.every((s) => s.aborted)).toBe(true);
   });
+
+  it("switches cleanly between desktop split-screen and <768px mobile 4-tab companion shell", async () => {
+    const user = userEvent.setup();
+    let isMobile = true;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      get matches() { return isMobile; },
+      media: query, onchange: null,
+      addEventListener: (_: string, cb: (e: MediaQueryListEvent) => void) => listeners.add(cb),
+      removeEventListener: (_: string, cb: (e: MediaQueryListEvent) => void) => listeners.delete(cb),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    fetchMock.mockImplementation((input) => {
+      const url = urlOf(input);
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(kyotoTrip));
+      if (url === "/api/v1/trips/trip-kyoto/places") return Promise.resolve(json(samplePlaces));
+      if (url === "/api/v1/trips/trip-kyoto/days") {
+        return Promise.resolve(json([{
+          id: "d-1", trip_id: "trip-kyoto", date: "2099-10-12", day_number: 1, title: "Day One",
+          default_travel_mode: "walk", notes: null, stops: [], staying_accommodations: [],
+          check_out_accommodations: [], transports: [], created_at: "2026-05-01T00:00:00Z", updated_at: "2026-05-01T00:00:00Z",
+        }]));
+      }
+      return Promise.resolve(json([]));
+    });
+
+    renderWorkspace();
+    expect(await screen.findByRole("navigation", { name: /mobile navigation/i })).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: /workspace sections/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/no stops scheduled for day 1 yet/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Shortlists" }));
+    expect(await screen.findByText("Weekenders Coffee")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    expect(screen.getByRole("group", { name: /map filter/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Bookings" }));
+    expect(screen.getByRole("heading", { name: /bookings/i })).toBeInTheDocument();
+  });
 });

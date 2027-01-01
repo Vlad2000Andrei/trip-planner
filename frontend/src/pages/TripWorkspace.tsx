@@ -9,6 +9,8 @@ import { getTrip, type TripSummary } from "../api/trips";
 import { AccommodationFormModal } from "../components/AccommodationFormModal";
 import { DayPlannerPanel } from "../components/DayPlannerPanel";
 import { LogisticsPanel } from "../components/LogisticsPanel";
+import { MobileNav, type MobileTab } from "../components/MobileNav";
+import { MobileTodayView } from "../components/MobileTodayView";
 import { OptimizePreviewModal } from "../components/OptimizePreviewModal";
 import { PlaceFormModal } from "../components/PlaceFormModal";
 import { PullShortlistModal } from "../components/PullShortlistModal";
@@ -16,6 +18,8 @@ import { ShortlistPanel } from "../components/ShortlistPanel";
 import { TransportFormModal } from "../components/TransportFormModal";
 import { TripMap } from "../components/TripMap";
 import { DEFAULT_MAP_ZOOM } from "../components/mapConfig";
+import { useIsMobile } from "../hooks/useMediaQuery";
+import { resolveTodayOrFirstDay } from "../utils/date";
 import { addStopToDay, addStopToPlaces, formatDayTabDate, removeStopFromDay, removeStopFromPlaces } from "../utils/days";
 import { getTransportFocusPoint, hasStayCoords } from "../utils/logistics";
 import { formatTripDateRange } from "../utils/trips";
@@ -50,7 +54,9 @@ function RetryAlert({ message, onRetry }: { message: string; onRetry: () => void
 
 export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWorkspaceProps) {
   const { tripId } = useParams<{ tripId: string }>();
+  const isMobile = useIsMobile();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
+  const [mobileTab, setMobileTab] = useState<MobileTab>("today");
   const [trip, setTrip] = useState<TripSummary | null>(null);
   const [tripLoading, setTripLoading] = useState(true);
   const [tripError, setTripError] = useState<{ notFound: boolean; message: string } | null>(null);
@@ -100,6 +106,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   useEffect(() => {
     optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort();
+    setMobileTab("today");
     setSelectedPlaceId(null); setHoveredPlaceId(null); setFocusPoint(null); setDropPinMode(false); setPlaceModal(null); setStayModal(null); setTransportModal(null);
     setActiveDayId(null); setIncludeHotelAnchors(false); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
     return () => { optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort(); };
@@ -156,7 +163,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         if (controller.signal.aborted) return;
         const safeDays = Array.isArray(data) ? data : [];
         setDays(safeDays);
-        setActiveDayId((cur) => (cur && safeDays.some((d) => d.id === cur) ? cur : safeDays[0]?.id ?? null));
+        setActiveDayId((cur) => (cur && safeDays.some((d) => d.id === cur) ? cur : resolveTodayOrFirstDay(safeDays)?.id ?? null));
         setDaysLoading(false);
       })
       .catch((err: unknown) => {
@@ -247,6 +254,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     if (!trip) return;
     if (onAddPlace) { onAddPlace(); return; }
     setActiveTab("shortlists");
+    setMobileTab("shortlists");
     setPlaceModal({ place: null });
   };
 
@@ -394,6 +402,79 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const tripCenter =
     trip?.center_lat != null && trip?.center_lng != null ? { lat: trip.center_lat, lng: trip.center_lng } : null;
 
+  const tripStatusNotice = tripLoading ? (
+    <div role="status" aria-label="Loading trip" className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-12 text-sm text-slate-600">
+      <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
+      Loading trip...
+    </div>
+  ) : tripError?.notFound ? (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 px-5 py-8 text-center">
+      <Compass className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+      <h3 className="mt-3 text-base font-semibold text-slate-900">Trip not found</h3>
+      <p className="mt-1 text-xs text-slate-600">{tripError.message}</p>
+      <Link to="/" className="mt-4 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        Return to all trips
+      </Link>
+    </div>
+  ) : tripError ? (
+    <RetryAlert message={tripError.message} onRetry={() => setTripReloadToken((n) => n + 1)} />
+  ) : null;
+
+  const placesContent = (
+    <div className="space-y-3">
+      {placesLoading && (
+        <div role="status" aria-label="Loading saved places" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />
+          Loading saved places...
+        </div>
+      )}
+      {!placesLoading && placesError && (
+        <RetryAlert message={placesError} onRetry={() => setPlacesReloadToken((n) => n + 1)} />
+      )}
+      {!placesLoading && !placesError && (
+        <ShortlistPanel
+          places={places}
+          selectedPlaceId={selectedPlaceId}
+          hoveredPlaceId={hoveredPlaceId}
+          onSelectPlace={(p) => setSelectedPlaceId(p.id)}
+          onHoverPlace={(p) => setHoveredPlaceId(p?.id ?? null)}
+          onAddPlace={() => setPlaceModal({ place: null })}
+          onEditPlace={(p) => setPlaceModal({ place: p })}
+          onDeletePlace={handleDeletePlace}
+        />
+      )}
+    </div>
+  );
+
+  const mapElement = (
+    <TripMap
+      places={places}
+      accommodations={accommodations}
+      transports={transports}
+      activeDay={activeDay}
+      dayRoute={dayRoute}
+      tripCenter={tripCenter}
+      tripZoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM}
+      fitKey={trip?.id ?? null}
+      selectedPlaceId={selectedPlaceId}
+      hoveredPlaceId={hoveredPlaceId}
+      focusPoint={focusPoint}
+      dropPinMode={dropPinMode}
+      onAddToDay={activeDay ? handleAddPlaceIdToDay : undefined}
+      onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
+      onHoverPlace={setHoveredPlaceId}
+      onEditPlace={(p) => setPlaceModal({ place: p })}
+      onToggleDropPin={trip ? () => setDropPinMode((v) => !v) : undefined}
+      onDropPin={(coords) => {
+        setDropPinMode(false);
+        setActiveTab("shortlists");
+        setMobileTab("shortlists");
+        setPlaceModal({ place: null, initialCoords: coords });
+      }}
+    />
+  );
+
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
@@ -418,6 +499,38 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
         </button>
       </header>
 
+      {isMobile ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {tripStatusNotice ? (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-20">{tripStatusNotice}</div>
+          ) : trip && mobileTab === "map" ? (
+            <div className="relative min-h-[320px] flex-1 pb-16">{mapElement}</div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-20">
+              {trip && mobileTab === "today" && (
+                daysLoading ? (
+                  <div role="status" aria-label="Loading trip days" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />
+                    Loading trip days...
+                  </div>
+                ) : daysError ? (
+                  <RetryAlert message={daysError} onRetry={() => setDaysReloadToken((n) => n + 1)} />
+                ) : (
+                  <MobileTodayView days={days} activeDayId={activeDayId} dayRoute={dayRoute} onSelectDay={setActiveDayId} onOpenTab={setMobileTab} />
+                )
+              )}
+              {trip && mobileTab === "shortlists" && placesContent}
+              {trip && mobileTab === "bookings" && (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
+                  <h3 className="text-sm font-semibold text-slate-900">Bookings</h3>
+                  <p className="mt-1 text-xs text-slate-600">Quick confirmation lookup for stays and transports arrives in #34.</p>
+                </div>
+              )}
+            </div>
+          )}
+          <MobileNav activeTab={mobileTab} onSelectTab={setMobileTab} />
+        </div>
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside className="flex min-h-0 w-full flex-col border-b border-slate-200 bg-white md:w-[40%] md:min-w-[360px] md:max-w-[540px] md:border-r md:border-b-0">
           <div role="tablist" aria-label="Workspace sections" className="flex border-b border-slate-200 px-2 pt-2">
@@ -437,30 +550,9 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           </div>
 
           <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="min-h-0 flex-1 overflow-y-auto p-4">
-            {tripLoading && (
-              <div role="status" aria-label="Loading trip" className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-12 text-sm text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden="true" />
-                Loading trip...
-              </div>
-            )}
+            {tripStatusNotice}
 
-            {!tripLoading && tripError?.notFound && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-5 py-8 text-center">
-                <Compass className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
-                <h3 className="mt-3 text-base font-semibold text-slate-900">Trip not found</h3>
-                <p className="mt-1 text-xs text-slate-600">{tripError.message}</p>
-                <Link to="/" className="mt-4 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  Return to all trips
-                </Link>
-              </div>
-            )}
-
-            {!tripLoading && tripError && !tripError.notFound && (
-              <RetryAlert message={tripError.message} onRetry={() => setTripReloadToken((n) => n + 1)} />
-            )}
-
-            {!tripLoading && !tripError && trip && activeTab === "day-planner" && (
+            {!tripStatusNotice && trip && activeTab === "day-planner" && (
               <div className="space-y-3">
                 {daysLoading && (
                   <div role="status" aria-label="Loading trip days" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
@@ -497,7 +589,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
               </div>
             )}
 
-            {!tripLoading && !tripError && trip && activeTab === "logistics" && (
+            {!tripStatusNotice && trip && activeTab === "logistics" && (
               <LogisticsPanel
                 accommodations={accommodations}
                 transports={transports}
@@ -518,61 +610,15 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
               />
             )}
 
-            {!tripLoading && !tripError && trip && activeTab === "shortlists" && (
-              <div className="space-y-3">
-                {placesLoading && (
-                  <div role="status" aria-label="Loading saved places" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />
-                    Loading saved places...
-                  </div>
-                )}
-                {!placesLoading && placesError && (
-                  <RetryAlert message={placesError} onRetry={() => setPlacesReloadToken((n) => n + 1)} />
-                )}
-                {!placesLoading && !placesError && (
-                  <ShortlistPanel
-                    places={places}
-                    selectedPlaceId={selectedPlaceId}
-                    hoveredPlaceId={hoveredPlaceId}
-                    onSelectPlace={(p) => setSelectedPlaceId(p.id)}
-                    onHoverPlace={(p) => setHoveredPlaceId(p?.id ?? null)}
-                    onAddPlace={() => setPlaceModal({ place: null })}
-                    onEditPlace={(p) => setPlaceModal({ place: p })}
-                    onDeletePlace={handleDeletePlace}
-                  />
-                )}
-              </div>
-            )}
+            {!tripStatusNotice && trip && activeTab === "shortlists" && placesContent}
           </div>
         </aside>
 
         <div className="relative min-h-[320px] flex-1 md:w-[60%]">
-          <TripMap
-            places={places}
-            accommodations={accommodations}
-            transports={transports}
-            activeDay={activeDay}
-            dayRoute={dayRoute}
-            tripCenter={tripCenter}
-            tripZoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM}
-            fitKey={trip?.id ?? null}
-            selectedPlaceId={selectedPlaceId}
-            hoveredPlaceId={hoveredPlaceId}
-            focusPoint={focusPoint}
-            dropPinMode={dropPinMode}
-            onAddToDay={activeDay ? handleAddPlaceIdToDay : undefined}
-            onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
-            onHoverPlace={setHoveredPlaceId}
-            onEditPlace={(p) => setPlaceModal({ place: p })}
-            onToggleDropPin={trip ? () => setDropPinMode((v) => !v) : undefined}
-            onDropPin={(coords) => {
-              setDropPinMode(false);
-              setActiveTab("shortlists");
-              setPlaceModal({ place: null, initialCoords: coords });
-            }}
-          />
+          {mapElement}
         </div>
       </div>
+      )}
 
       {placeModal && trip && (
         <PlaceFormModal
