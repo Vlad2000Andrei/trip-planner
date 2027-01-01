@@ -8,7 +8,9 @@ use crate::models::day::{
     AddDayStopRequest, DayStop, DayWithStops, ReorderStopsRequest, UpdateDayRequest,
     UpdateDayStopRequest,
 };
-use crate::models::route::{DayRouteQuery, DayRouteResponse};
+use crate::models::route::{
+    DayRouteQuery, DayRouteResponse, OptimizeDayQuery, OptimizeDayResponse,
+};
 use crate::routes::{parse_uuid, ApiJson, ApiQuery};
 use crate::services::day_service;
 
@@ -180,6 +182,40 @@ pub async fn get_day_route(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/days/{id}/optimize",
+    tag = "days",
+    params(
+        ("id" = String, Path, description = "Day UUID", format = "uuid"),
+        OptimizeDayQuery
+    ),
+    responses(
+        (status = 200, description = "Preview or applied TSP stop optimization for the day", body = OptimizeDayResponse),
+        (status = 400, description = "Invalid day UUID or query parameters", body = ErrorResponse),
+        (status = 404, description = "Day not found", body = ErrorResponse),
+        (status = 409, description = "Day stops changed concurrently during optimization", body = ErrorResponse),
+        (status = 502, description = "Upstream Valhalla optimization failure", body = ErrorResponse)
+    )
+)]
+pub async fn optimize_day(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    ApiQuery(query): ApiQuery<OptimizeDayQuery>,
+) -> Result<Json<OptimizeDayResponse>, AppError> {
+    let day_id = parse_uuid(&id)?;
+    Ok(Json(
+        day_service::optimize_day(
+            &state.pool,
+            state.router.as_ref(),
+            &day_id,
+            query.apply,
+            query.include_hotel_anchors,
+        )
+        .await?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -301,6 +337,13 @@ mod tests {
                 None,
                 "",
             ),
+            (post.clone(), "/api/v1/days/not-a-uuid/optimize", None, ""),
+            (
+                post.clone(),
+                &format!("/api/v1/days/{ok}/optimize?apply=maybe"),
+                None,
+                "",
+            ),
             (patch.clone(), "/api/v1/days/not-a-uuid", j, "{}"),
             (post.clone(), "/api/v1/days/not-a-uuid/stops", j, &add_ok),
             (patch.clone(), "/api/v1/stops/not-a-uuid", j, "{}"),
@@ -348,6 +391,12 @@ mod tests {
         for (m, u, ct, b) in [
             (get.clone(), format!("/api/v1/trips/{miss}/days"), None, ""),
             (get, format!("/api/v1/days/{miss}/route"), None, ""),
+            (
+                post.clone(),
+                format!("/api/v1/days/{miss}/optimize"),
+                None,
+                "",
+            ),
             (patch.clone(), format!("/api/v1/days/{miss}"), j, "{}"),
             (post, format!("/api/v1/days/{miss}/stops"), j, &add_ok),
             (patch, format!("/api/v1/stops/{miss}"), j, "{}"),

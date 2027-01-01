@@ -38,10 +38,10 @@ Turn curated shortlists into realistic, geographically sensible daily itinerarie
   - Returns total distance (m), total duration (s), and per-leg `{ from_stop_id, to_stop_id, mode, provider, is_estimate, distance_meters, duration_seconds, geometry_geojson, external_maps_url }` (with `external_maps_url` populated for easy transit/turn-by-turn handoff).
   - Accepts `?include_hotel_anchors=true` hook (wired fully when `FR-04` accommodations exist; safely no-ops when no stay matches).
 - **`FR-03.4` — Day-Order Optimization (`POST /api/v1/days/:id/optimize`):**
-  - Supports `?apply=false` (default, preview only) and `?apply=true` (atomically updates `day_stops.position` inside a transaction).
+  - Supports `?apply=false` (default, preview only) and `?apply=true` (atomically updates `day_stops.position` inside a transaction; rejects concurrent stop changes with `409 STOPS_CHANGED`).
   - Calls Valhalla `optimized_route` using the day's `default_travel_mode` (falls back to `walk` when mode is `transit`).
-  - Returns `{ current_order, optimized_order, current_distance_meters, optimized_distance_meters, current_duration_seconds, optimized_duration_seconds, applied }`.
-  - If a day has `< 3` stops (and no hotel anchors), returns the existing order cleanly with zero savings rather than calling upstream unnecessarily.
+  - Returns `{ day_id, applied, unchanged, current_stop_ids, optimized_stop_ids, current_distance_meters, current_duration_seconds, optimized_distance_meters, optimized_duration_seconds, saved_distance_meters, saved_duration_seconds, stops }`.
+  - If an unanchored day has `< 4` stops (since Valhalla `/optimized_route` fixes first/last locations and requires ≥ 4 locations), returns the existing order cleanly with zero savings rather than calling upstream unnecessarily.
 - **`FR-03.5` — Day Planner Panel UI:**
   - Horizontal day selector pills (`Day 1 · Mon Oct 12`, …), editable day title/notes, and default travel mode picker (`Walk`, `Bike`, `Drive`, `Transit`).
   - Drag-and-drop stop timeline powered by `@dnd-kit` (supporting mouse and touch). Optimistically reorders UI and rolls back with error toast if `PUT /reorder` fails.

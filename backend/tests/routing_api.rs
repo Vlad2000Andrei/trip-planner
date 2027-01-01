@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use trip_planner_backend::app::test_support::TestApp;
 use trip_planner_backend::models::day::TravelMode;
-use trip_planner_backend::models::route::DayRouteResponse;
+use trip_planner_backend::models::route::{DayRouteResponse, OptimizeDayResponse};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockGuard, MockServer, ResponseTemplate};
 
@@ -267,5 +267,148 @@ async fn day_route_falls_back_to_osrm_and_recovers_after_double_outage() {
     ] {
         assert_eq!(send(&app.router, u, None).await.0, exp, "{u}");
     }
+    app.db.close().await;
+}
+
+#[tokio::test]
+async fn day_optimize_previews_applies_falls_back_to_walk_and_handles_outages() {
+    let (valhalla, osrm) = (MockServer::start().await, MockServer::start().await);
+    let pts = [
+        ("Shibuya", 35.65949, 139.70051, None),
+        ("Tokyo St", 35.681236, 139.767125, None),
+        ("Senso-ji", 35.714765, 139.796655, None),
+        ("Tokyo Tower", 35.65858, 139.74543, None),
+    ];
+    let app = TestApp::with_routing_base_urls(valhalla.uri(), osrm.uri()).await;
+
+    let (day3, s3) = setup_day(&app.router, &pts[..3]).await;
+    let (st3, _, v3) = send(
+        &app.router,
+        &format!("/api/v1/days/{day3}/optimize"),
+        Some(json!({})),
+    )
+    .await;
+    let r3: OptimizeDayResponse = serde_json::from_value(v3).unwrap();
+    assert!(
+        st3 == StatusCode::OK
+            && r3.unchanged
+            && !r3.applied
+            && r3.current_stop_ids == s3
+            && r3.saved_distance_meters == 0
+    );
+    assert!(valhalla.received_requests().await.unwrap().is_empty());
+
+    let (day4, s4) = setup_day(&app.router, &pts).await;
+    let tid4 = get_ok(&app.router, "/api/v1/trips")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["place_count"] == json!(4))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let patch_req = Request::builder()
+        .method(Method::PATCH)
+        .uri(format!("/api/v1/days/{day4}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"default_travel_mode":"transit"}"#))
+        .unwrap();
+    assert_eq!(
+        app.router
+            .clone()
+            .oneshot(patch_req)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    let locs: Vec<_> = [0, 3, 1, 2].map(|i| json!({"original_index": i})).into();
+    let opt_ok = Mock::given(method("POST")).and(path("/optimized_route"))
+        .and(body_json(json!({"locations": pts.iter().map(|(_, lat, lng, _)| json!({"lat": lat, "lon": lng})).collect::<Vec<_>>(), "costing": "pedestrian", "units": "kilometers"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"trip": {"locations": locs, "legs": [{"summary": {"length": 1.0, "time": 700.0}}, {"summary": {"length": 2.5, "time": 1700.0}}]}})))
+        .expect(2).mount_as_scoped(&valhalla).await;
+    let route_ok = Mock::given(method("POST"))
+        .and(path("/route"))
+        .respond_with(v_ok(3.0, 2000.0))
+        .expect(3)
+        .mount_as_scoped(&valhalla)
+        .await;
+
+    async fn stop_ids(r: &axum::Router, tid: &str) -> Vec<String> {
+        get_ok(r, &format!("/api/v1/trips/{tid}/days")).await[0]["stops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    let mets = |r: &OptimizeDayResponse| {
+        [
+            r.current_distance_meters,
+            r.optimized_distance_meters,
+            r.saved_distance_meters,
+            r.current_duration_seconds,
+            r.optimized_duration_seconds,
+            r.saved_duration_seconds,
+        ]
+    };
+    let (st_prev, _, v_prev) = send(
+        &app.router,
+        &format!("/api/v1/days/{day4}/optimize?apply=false"),
+        Some(json!({})),
+    )
+    .await;
+    let prev: OptimizeDayResponse = serde_json::from_value(v_prev).unwrap();
+    let expected_opt = [0, 3, 1, 2].map(|i| s4[i].clone()).to_vec();
+    assert!(st_prev == StatusCode::OK && !prev.applied && !prev.unchanged);
+    assert!(prev.current_stop_ids == s4 && prev.optimized_stop_ids == expected_opt);
+    assert_eq!(mets(&prev), [9000, 3500, 5500, 6000, 2400, 3600]);
+    assert_eq!(stop_ids(&app.router, &tid4).await, s4);
+
+    let (st_app, _, v_app) = send(
+        &app.router,
+        &format!("/api/v1/days/{day4}/optimize?apply=true"),
+        Some(json!({})),
+    )
+    .await;
+    let applied: OptimizeDayResponse = serde_json::from_value(v_app).unwrap();
+    assert!(
+        st_app == StatusCode::OK
+            && applied.applied
+            && !applied.unchanged
+            && stop_ids(&app.router, &tid4).await == expected_opt
+    );
+    valhalla.verify().await;
+    drop((opt_ok, route_ok));
+    valhalla.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/optimized_route"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .mount(&valhalla)
+        .await;
+    let (st_err, _, v_err) = send(
+        &app.router,
+        &format!("/api/v1/days/{day4}/optimize?apply=true"),
+        Some(json!({})),
+    )
+    .await;
+    assert!(
+        st_err == StatusCode::BAD_GATEWAY
+            && v_err["error"]["code"] == json!("BAD_GATEWAY")
+            && stop_ids(&app.router, &tid4).await == expected_opt
+    );
+
+    let spec = get_ok(&app.router, "/api/openapi.json").await;
+    let op = &spec["paths"]["/api/v1/days/{id}/optimize"]["post"];
+    assert!(
+        op.is_object()
+            && op["responses"]["409"].is_object()
+            && spec["components"]["schemas"]["OptimizeDayResponse"].is_object()
+    );
     app.db.close().await;
 }
