@@ -24,7 +24,7 @@ use crate::models::place::{
     UpdatePlaceRequest,
 };
 use crate::models::route::{
-    DayRouteLeg, DayRouteResponse, GeoJsonLineString, OptimizeDayResponse, RoutePoint,
+    DayRouteLeg, DayRouteResponse, GeoJsonLineString, OptimizeDayResponse, RouteLegKind, RoutePoint,
 };
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
@@ -138,6 +138,7 @@ impl AppState {
         ReorderStopsRequest,
         RoutePoint,
         GeoJsonLineString,
+        RouteLegKind,
         DayRouteLeg,
         DayRouteResponse,
         OptimizeDayResponse,

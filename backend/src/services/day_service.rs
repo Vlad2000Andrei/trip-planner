@@ -5,13 +5,17 @@ use sqlx::{Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::models::accommodation::{link_accommodations_to_day, Accommodation};
+use crate::models::accommodation::{
+    link_accommodations_to_day, Accommodation, DayStayingAccommodation,
+};
 use crate::models::day::{
     validate_reorder_ids, AddDayStopRequest, DayStop, DayStopPlace, DayWithStops,
     ReorderStopsRequest, TravelMode, UpdateDayRequest, UpdateDayStopRequest,
 };
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
-use crate::models::route::{DayRouteLeg, DayRouteResponse, OptimizeDayResponse, RoutePoint};
+use crate::models::route::{
+    DayRouteLeg, DayRouteResponse, OptimizeDayResponse, RouteLegKind, RoutePoint,
+};
 use crate::services::router::{external_maps_url, RouterProvider};
 use crate::services::{accommodation_service, now_iso_utc};
 
@@ -340,39 +344,127 @@ pub async fn reorder_stops(
     Ok(updated)
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HotelAnchor {
+    pub id: String,
+    pub point: RoutePoint,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlannedRouteLeg {
+    pub kind: RouteLegKind,
+    pub from_id: String,
+    pub to_id: String,
+    pub from: RoutePoint,
+    pub to: RoutePoint,
+    pub mode: TravelMode,
+}
+
+/// Picks the first staying accommodation with paired coordinates in `(check_in_date, name, id)` order.
+pub(crate) fn select_hotel_anchor(
+    staying: &[DayStayingAccommodation],
+) -> Result<Option<HotelAnchor>, AppError> {
+    let best = staying
+        .iter()
+        .filter_map(|s| {
+            s.accommodation
+                .lat
+                .zip(s.accommodation.lng)
+                .map(|coords| (&s.accommodation, coords))
+        })
+        .min_by_key(|(acc, _)| (&acc.check_in_date, &acc.name, &acc.id));
+    let Some((acc, (lat, lng))) = best else {
+        return Ok(None);
+    };
+    Ok(Some(HotelAnchor {
+        id: acc.id.clone(),
+        point: RoutePoint::new(lat, lng)?,
+    }))
+}
+
+/// Builds sequential route legs for a day, optionally wrapping stops as `[hotel, ...stops, hotel]`.
+pub(crate) fn build_day_route_plan(
+    day: &DayWithStops,
+    anchor: Option<&HotelAnchor>,
+) -> Result<Vec<PlannedRouteLeg>, AppError> {
+    if day.stops.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stop_pts: Vec<RoutePoint> = day
+        .stops
+        .iter()
+        .map(|s| RoutePoint::new(s.place.lat, s.place.lng))
+        .collect::<Result<_, _>>()?;
+    let mut plan = Vec::with_capacity(day.stops.len() + 1);
+    if let Some(hotel) = anchor {
+        plan.push(PlannedRouteLeg {
+            kind: RouteLegKind::HotelStart,
+            from_id: hotel.id.clone(),
+            to_id: day.stops[0].id.clone(),
+            from: hotel.point,
+            to: stop_pts[0],
+            mode: day.default_travel_mode,
+        });
+    }
+    for (idx, pair) in day.stops.windows(2).enumerate() {
+        plan.push(PlannedRouteLeg {
+            kind: RouteLegKind::Stop,
+            from_id: pair[0].id.clone(),
+            to_id: pair[1].id.clone(),
+            from: stop_pts[idx],
+            to: stop_pts[idx + 1],
+            mode: pair[0]
+                .travel_mode_to_next
+                .unwrap_or(day.default_travel_mode),
+        });
+    }
+    if let Some(hotel) = anchor {
+        let last = day.stops.len() - 1;
+        plan.push(PlannedRouteLeg {
+            kind: RouteLegKind::HotelEnd,
+            from_id: day.stops[last].id.clone(),
+            to_id: hotel.id.clone(),
+            from: stop_pts[last],
+            to: hotel.point,
+            mode: day.default_travel_mode,
+        });
+    }
+    Ok(plan)
+}
+
 pub async fn get_day_route(
     pool: &SqlitePool,
     router: &dyn RouterProvider,
     day_id: &str,
     include_hotel_anchors: bool,
 ) -> Result<DayRouteResponse, AppError> {
-    let _ = include_hotel_anchors;
     let day = {
         let mut conn = pool.acquire().await?;
         fetch_day(&mut conn, day_id).await?
     };
-    let mut legs = Vec::new();
+    let anchor = if include_hotel_anchors {
+        select_hotel_anchor(&day.staying_accommodations)?
+    } else {
+        None
+    };
+    let plan = build_day_route_plan(&day, anchor.as_ref())?;
+    let mut legs = Vec::with_capacity(plan.len());
     let (mut total_distance_meters, mut total_duration_seconds) = (0_i64, 0_i64);
-    for pair in day.stops.windows(2) {
-        let (from_stop, to_stop) = (&pair[0], &pair[1]);
-        let mode = from_stop
-            .travel_mode_to_next
-            .unwrap_or(day.default_travel_mode);
-        let from = RoutePoint::new(from_stop.place.lat, from_stop.place.lng)?;
-        let to = RoutePoint::new(to_stop.place.lat, to_stop.place.lng)?;
-        let routed = router.route_leg(from, to, mode).await?;
+    for item in plan {
+        let routed = router.route_leg(item.from, item.to, item.mode).await?;
         total_distance_meters += routed.distance_m;
         total_duration_seconds += routed.duration_s;
         legs.push(DayRouteLeg {
-            from_stop_id: from_stop.id.clone(),
-            to_stop_id: to_stop.id.clone(),
-            mode,
+            kind: item.kind,
+            from_stop_id: item.from_id,
+            to_stop_id: item.to_id,
+            mode: item.mode,
             provider: routed.provider,
             is_estimate: routed.is_estimate,
             distance_meters: routed.distance_m,
             duration_seconds: routed.duration_s,
             geometry_geojson: routed.geometry,
-            external_maps_url: external_maps_url(from, to, mode),
+            external_maps_url: external_maps_url(item.from, item.to, item.mode),
         });
     }
     Ok(DayRouteResponse {
@@ -403,13 +495,18 @@ pub async fn optimize_day(
     apply: bool,
     include_hotel_anchors: bool,
 ) -> Result<OptimizeDayResponse, AppError> {
-    let _ = include_hotel_anchors;
     let day = {
         let mut conn = pool.acquire().await?;
         fetch_day(&mut conn, day_id).await?
     };
+    let anchor = if include_hotel_anchors {
+        select_hotel_anchor(&day.staying_accommodations)?
+    } else {
+        None
+    };
     let current_stop_ids: Vec<String> = day.stops.iter().map(|s| s.id.clone()).collect();
-    if day.stops.len() < 4 {
+    let min_stops = if anchor.is_some() { 3 } else { 4 };
+    if day.stops.len() < min_stops {
         return Ok(OptimizeDayResponse {
             day_id: day.id,
             applied: false,
@@ -430,19 +527,52 @@ pub async fn optimize_day(
         TravelMode::Transit => TravelMode::Walk,
         m => m,
     };
-    let waypoints: Vec<RoutePoint> = day
+    let stop_pts: Vec<RoutePoint> = day
         .stops
         .iter()
         .map(|s| RoutePoint::new(s.place.lat, s.place.lng))
         .collect::<Result<_, _>>()?;
-    let opt = router.optimize_order(&waypoints, false, mode).await?;
-    if !is_valid_permutation(&opt.ordered_indices, day.stops.len()) {
+    let (opt_waypoints, current_route_waypoints, round_trip) = match anchor {
+        Some(ref hotel) => {
+            let mut opt_pts = Vec::with_capacity(stop_pts.len() + 1);
+            opt_pts.push(hotel.point);
+            opt_pts.extend_from_slice(&stop_pts);
+            let mut cur_pts = Vec::with_capacity(stop_pts.len() + 2);
+            cur_pts.push(hotel.point);
+            cur_pts.extend_from_slice(&stop_pts);
+            cur_pts.push(hotel.point);
+            (opt_pts, cur_pts, true)
+        }
+        None => (stop_pts.clone(), stop_pts, false),
+    };
+    let opt = router
+        .optimize_order(&opt_waypoints, round_trip, mode)
+        .await?;
+    let stop_indices: Vec<usize> = if round_trip {
+        if opt.ordered_indices.first() != Some(&0)
+            || opt.ordered_indices.len() != day.stops.len() + 1
+        {
+            return Err(AppError::bad_gateway(
+                "routing provider returned invalid anchored stop permutation",
+            ));
+        }
+        opt.ordered_indices[1..]
+            .iter()
+            .map(|&i| {
+                i.checked_sub(1).ok_or_else(|| {
+                    AppError::bad_gateway("routing provider returned invalid anchored stop index")
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        opt.ordered_indices
+    };
+    if !is_valid_permutation(&stop_indices, day.stops.len()) {
         return Err(AppError::bad_gateway(
             "routing provider returned invalid stop permutation",
         ));
     }
-    let optimized_stop_ids: Vec<String> = opt
-        .ordered_indices
+    let optimized_stop_ids: Vec<String> = stop_indices
         .iter()
         .map(|&i| day.stops[i].id.clone())
         .collect();
@@ -453,7 +583,7 @@ pub async fn optimize_day(
         (0, 0)
     };
     if !unchanged {
-        for pair in waypoints.windows(2) {
+        for pair in current_route_waypoints.windows(2) {
             let leg = router.route_leg(pair[0], pair[1], mode).await?;
             cur_m += leg.distance_m;
             cur_s += leg.duration_s;
@@ -477,11 +607,7 @@ pub async fn optimize_day(
         tx.commit().await?;
         (true, updated.stops)
     } else {
-        let stops = opt
-            .ordered_indices
-            .iter()
-            .map(|&i| day.stops[i].clone())
-            .collect();
+        let stops = stop_indices.iter().map(|&i| day.stops[i].clone()).collect();
         (false, stops)
     };
 
@@ -994,5 +1120,235 @@ mod tests {
         let err = optimize_day(p, &race, did, true, false).await;
         assert!(matches!(err, Err(AppError::Conflict { ref code, .. }) if code == "STOPS_CHANGED"));
         db.close().await;
+    }
+
+    #[tokio::test]
+    async fn component_hotel_anchoring_selection_route_and_optimize() {
+        use crate::models::accommodation::CreateAccommodationRequest;
+        use crate::models::route::{GeoJsonLineString, OptimizeOrderResult, RoutePoint, RoutedLeg};
+        use crate::services::router::RouterProvider;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::Mutex;
+
+        struct AnchorSpy {
+            calls: AtomicUsize,
+            seen_round_trip: Mutex<Option<(Vec<RoutePoint>, bool, TravelMode)>>,
+            opt_res: Mutex<OptimizeOrderResult>,
+        }
+        #[async_trait::async_trait]
+        impl RouterProvider for AnchorSpy {
+            fn provider_name(&self) -> &'static str {
+                "anchor-spy"
+            }
+            async fn route_leg(
+                &self,
+                f: RoutePoint,
+                t: RoutePoint,
+                _: TravelMode,
+            ) -> Result<RoutedLeg, AppError> {
+                self.calls.fetch_add(1, SeqCst);
+                Ok(RoutedLeg {
+                    provider: "anchor-spy".into(),
+                    distance_m: 500,
+                    duration_s: 200,
+                    geometry: GeoJsonLineString::new(vec![[f.lng, f.lat], [t.lng, t.lat]]),
+                    is_estimate: false,
+                })
+            }
+            async fn optimize_order(
+                &self,
+                pts: &[RoutePoint],
+                rt: bool,
+                mode: TravelMode,
+            ) -> Result<OptimizeOrderResult, AppError> {
+                self.calls.fetch_add(1, SeqCst);
+                *self.seen_round_trip.lock().unwrap() = Some((pts.to_vec(), rt, mode));
+                Ok(self.opt_res.lock().unwrap().clone())
+            }
+        }
+
+        let db = TestDb::new().await;
+        let p = db.pool();
+        let (tid, days) = setup_trip(p, "Kyoto", Some(("2026-10-12", "2026-10-14"))).await;
+        let did = &days[1]; // 2026-10-13
+        let spy = AnchorSpy {
+            calls: AtomicUsize::new(0),
+            seen_round_trip: Mutex::new(None),
+            opt_res: Mutex::new(OptimizeOrderResult {
+                ordered_indices: vec![0, 2, 1, 3],
+                distance_m: 1200,
+                duration_s: 480,
+            }),
+        };
+
+        let mk_stay = |name: &str, ci: &str, co: &str, coords: Option<(f64, f64)>| {
+            CreateAccommodationRequest {
+                name: name.into(),
+                lat: coords.map(|c| c.0),
+                lng: coords.map(|c| c.1),
+                check_in_date: ci.into(),
+                check_out_date: co.into(),
+                ..Default::default()
+            }
+        };
+        let add_stay = |n, ci, co, c| {
+            accommodation_service::create_accommodation(p, &tid, mk_stay(n, ci, co, c))
+        };
+        add_stay("Ungeo", "2026-10-12", "2026-10-14", None)
+            .await
+            .unwrap();
+        let beta = add_stay("Beta", "2026-10-12", "2026-10-14", Some((35.01, 135.76)))
+            .await
+            .unwrap();
+        add_stay("Alpha", "2026-10-13", "2026-10-14", Some((35.02, 135.77)))
+            .await
+            .unwrap();
+
+        assert!(get_day_route(p, &spy, did, true)
+            .await
+            .unwrap()
+            .legs
+            .is_empty());
+        let (p1, p2, p3) = (
+            mk_place(p, &tid, "P1").await,
+            mk_place(p, &tid, "P2").await,
+            mk_place(p, &tid, "P3").await,
+        );
+        let s1 = add_stop(p, did, s_req(&p1, None)).await.unwrap();
+        let r1 = get_day_route(p, &spy, did, true).await.unwrap();
+        let r1_sum: Vec<_> = r1
+            .legs
+            .iter()
+            .map(|l| (l.kind, &*l.from_stop_id, &*l.to_stop_id))
+            .collect();
+        assert_eq!(
+            r1_sum,
+            vec![
+                (RouteLegKind::HotelStart, &*beta.id, &*s1.id),
+                (RouteLegKind::HotelEnd, &*s1.id, &*beta.id)
+            ]
+        );
+
+        let s2 = add_stop(p, did, s_req(&p2, None)).await.unwrap();
+        assert!(
+            optimize_day(p, &spy, did, true, true)
+                .await
+                .unwrap()
+                .unchanged
+        );
+        let s3 = add_stop(p, did, s_req(&p3, None)).await.unwrap();
+        assert!(
+            optimize_day(p, &spy, did, false, false)
+                .await
+                .unwrap()
+                .unchanged
+        );
+        assert!(spy.seen_round_trip.lock().unwrap().is_none());
+
+        let opt = optimize_day(p, &spy, did, true, true).await.unwrap();
+        let (seen_pts, seen_rt, _) = spy.seen_round_trip.lock().unwrap().clone().unwrap();
+        assert!(seen_rt && seen_pts.len() == 4 && (seen_pts[0].lat - 35.01).abs() < 1e-6);
+        assert_eq!(
+            opt.current_stop_ids,
+            vec![s1.id.clone(), s2.id.clone(), s3.id.clone()]
+        );
+        assert_eq!(
+            opt.optimized_stop_ids,
+            vec![s2.id.clone(), s1.id.clone(), s3.id.clone()]
+        );
+        assert!(opt.current_distance_meters == 2000 && opt.applied && !opt.unchanged);
+
+        *spy.opt_res.lock().unwrap() = OptimizeOrderResult {
+            ordered_indices: vec![1, 0, 2, 3],
+            distance_m: 1000,
+            duration_s: 400,
+        };
+        assert!(matches!(
+            optimize_day(p, &spy, did, false, true).await,
+            Err(AppError::BadGateway(_))
+        ));
+        db.close().await;
+    }
+
+    #[test]
+    fn unit_select_hotel_anchor_and_route_plan() {
+        let mk_stay = |id: &str, name: &str, ci: &str, coords: Option<(f64, f64)>| {
+            let acc: Accommodation = serde_json::from_value(serde_json::json!({
+                "id": id, "trip_id": "t1", "name": name,
+                "lat": coords.map(|c| c.0), "lng": coords.map(|c| c.1),
+                "check_in_date": ci, "check_out_date": "2026-10-20",
+                "created_at": "t", "updated_at": "t"
+            }))
+            .unwrap();
+            DayStayingAccommodation {
+                accommodation: acc,
+                is_check_in: false,
+            }
+        };
+        assert_eq!(select_hotel_anchor(&[]).unwrap(), None);
+        assert_eq!(
+            select_hotel_anchor(&[mk_stay("a1", "NoCoords", "2026-10-12", None)]).unwrap(),
+            None
+        );
+        // Unsorted input: picks earliest check_in_date, then name, then id (skipping ungeocoded).
+        let stays = vec![
+            mk_stay("h3", "Beta", "2026-10-12", Some((35.3, 135.3))),
+            mk_stay("h2", "Alpha", "2026-10-12", Some((35.2, 135.2))),
+            mk_stay("h1", "Alpha", "2026-10-12", Some((35.1, 135.1))),
+            mk_stay("h0", "Ungeo", "2026-10-10", None),
+        ];
+        let picked = select_hotel_anchor(&stays).unwrap().unwrap();
+        assert_eq!(picked.id, "h1");
+
+        let mk_stop = |id: &str, lat: f64, mode: Option<TravelMode>| -> DayStop {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "day_id": "d1", "place_id": id, "position": 0,
+                "start_time": null, "duration_min": null, "travel_mode_to_next": mode, "notes": null,
+                "place": {
+                    "id": id, "trip_id": "t1", "name": id, "category": "activity",
+                    "priority": "idea", "status": "shortlist", "lat": lat, "lng": 135.7,
+                    "address": null, "neighborhood": null, "url": null, "estimated_duration_min": null,
+                    "tags": [], "notes": null, "created_at": "t", "updated_at": "t"
+                },
+                "created_at": "t", "updated_at": "t"
+            }))
+            .unwrap()
+        };
+        let mut day = DayWithStops {
+            id: "d1".into(),
+            trip_id: "t1".into(),
+            date: "2026-10-12".into(),
+            day_number: 1,
+            title: None,
+            default_travel_mode: TravelMode::Drive,
+            notes: None,
+            stops: vec![],
+            staying_accommodations: vec![],
+            check_out_accommodations: vec![],
+            transports: vec![],
+            created_at: "t".into(),
+            updated_at: "t".into(),
+        };
+        assert!(build_day_route_plan(&day, Some(&picked))
+            .unwrap()
+            .is_empty());
+
+        day.stops = vec![
+            mk_stop("s1", 35.01, Some(TravelMode::Bike)),
+            mk_stop("s2", 35.02, Some(TravelMode::Transit)),
+        ];
+        let plan = build_day_route_plan(&day, Some(&picked)).unwrap();
+        let summary: Vec<_> = plan
+            .iter()
+            .map(|l| (l.kind, &*l.from_id, &*l.to_id, l.mode))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (RouteLegKind::HotelStart, "h1", "s1", TravelMode::Drive),
+                (RouteLegKind::Stop, "s1", "s2", TravelMode::Bike),
+                (RouteLegKind::HotelEnd, "s2", "h1", TravelMode::Drive),
+            ]
+        );
     }
 }
