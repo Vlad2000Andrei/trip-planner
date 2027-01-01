@@ -27,9 +27,9 @@ const toEditValues = (s: DayStop): StopEditValues => ({
 });
 
 function SortableStopCard({
-  stop, index, dragDisabled, isRemoving, onSelectPlace, onHoverPlace, onUpdateStop, onRemoveStop,
+  stop, index, dragDisabled, actionsDisabled, onSelectPlace, onHoverPlace, onUpdateStop, onRemoveStop,
 }: {
-  stop: DayStop; index: number; dragDisabled: boolean; isRemoving: boolean;
+  stop: DayStop; index: number; dragDisabled: boolean; actionsDisabled: boolean;
   onSelectPlace?: (placeId: string) => void; onHoverPlace?: (placeId: string | null) => void;
   onUpdateStop: (stopId: string, payload: UpdateDayStopRequest) => Promise<void>;
   onRemoveStop: (stop: DayStop) => Promise<void>;
@@ -108,8 +108,8 @@ function SortableStopCard({
               </label>
               {saveErr && <p role="alert" className="text-[11px] text-rose-700">{saveErr}</p>}
               <div className="flex justify-end gap-1.5">
-                <button type="button" disabled={saving} onClick={() => { setForm(toEditValues(stop)); setEditing(false); }} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-md bg-sky-600 px-2.5 py-1 font-medium text-white hover:bg-sky-700 disabled:opacity-50">{saving ? "Saving..." : "Save"}</button>
+                <button type="button" disabled={saving || actionsDisabled} onClick={() => { setForm(toEditValues(stop)); setEditing(false); }} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={saving || actionsDisabled} className="rounded-md bg-sky-600 px-2.5 py-1 font-medium text-white hover:bg-sky-700 disabled:opacity-50">{saving ? "Saving..." : "Save"}</button>
               </div>
             </form>
           ) : (
@@ -120,11 +120,11 @@ function SortableStopCard({
                   <MapPin className="h-3 w-3" aria-hidden="true" />Focus
                 </button>
               )}
-              <button type="button" aria-label={`Edit ${stop.place.name}`} onClick={() => setEditing(true)}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <button type="button" aria-label={`Edit ${stop.place.name}`} disabled={actionsDisabled} onClick={() => setEditing(true)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                 <Pencil className="h-3 w-3" aria-hidden="true" />Edit
               </button>
-              <button type="button" aria-label={`Remove ${stop.place.name} from day`} disabled={isRemoving} onClick={() => onRemoveStop(stop)}
+              <button type="button" aria-label={`Remove ${stop.place.name} from day`} disabled={actionsDisabled} onClick={() => onRemoveStop(stop)}
                 className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
                 <Trash2 className="h-3 w-3" aria-hidden="true" />Remove
               </button>
@@ -168,6 +168,7 @@ export function DayPlannerPanel({
     );
   }
 
+  const stopBusy = reordering || removingStopId !== null;
   const metaDirty = (title.trim() || null) !== (activeDay.title ?? null) || (notes.trim() || null) !== (activeDay.notes ?? null);
   const runDayAction = async (fn: () => Promise<void>, fallback: string, setBusy: (v: boolean) => void) => {
     setBusy(true); setActionError(null);
@@ -184,7 +185,7 @@ export function DayPlannerPanel({
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    if (!event.over || reordering) return;
+    if (!event.over || stopBusy) return;
     const nextStops = reorderStopList(activeDay.stops, String(event.active.id), String(event.over.id));
     if (nextStops) void runDayAction(() => onReorderStops(activeDay.id, nextStops), "Failed to reorder stops; order restored.", setReordering);
   };
@@ -241,7 +242,7 @@ export function DayPlannerPanel({
           <SortableContext items={activeDay.stops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             <ul aria-label={`Day ${activeDay.day_number} stops`} className="space-y-2">
               {activeDay.stops.map((stop, idx) => (
-                <SortableStopCard key={stop.id} stop={stop} index={idx} dragDisabled={reordering} isRemoving={removingStopId === stop.id}
+                <SortableStopCard key={stop.id} stop={stop} index={idx} dragDisabled={stopBusy} actionsDisabled={stopBusy}
                   onSelectPlace={onSelectPlace} onHoverPlace={onHoverPlace} onUpdateStop={onUpdateStop}
                   onRemoveStop={(s) => runDayAction(() => onRemoveStop(s), "Failed to remove stop", (v) => setRemovingStopId(v ? s.id : null))} />
               ))}

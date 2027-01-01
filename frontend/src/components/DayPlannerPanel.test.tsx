@@ -90,4 +90,35 @@ describe("DayPlannerPanel", () => {
       rectSpy.mockRestore();
     }
   });
+
+  it("disables Edit/Remove during pending reorder and disables drag handle during pending remove", async () => {
+    const user = userEvent.setup();
+    let resolveReorder!: () => void;
+    let resolveRemove!: () => void;
+    const onReorderStops = vi.fn(() => new Promise<void>((r) => { resolveReorder = r; }));
+    const onRemoveStop = vi.fn(() => new Promise<void>((r) => { resolveRemove = r; }));
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const li = this.closest("li");
+      const idx = li?.parentElement ? Array.from(li.parentElement.children).indexOf(li) : 0;
+      const top = Math.max(0, idx) * 100;
+      return { top, bottom: top + 80, left: 0, right: 300, width: 300, height: 80, x: 0, y: top, toJSON: () => ({}) };
+    });
+    try {
+      render(<DayPlannerPanel days={days} activeDayId="d-1" onSelectDay={vi.fn()} onUpdateDay={vi.fn()} onUpdateStop={vi.fn()} onRemoveStop={onRemoveStop} onReorderStops={onReorderStops} />);
+      const handle = screen.getByRole("button", { name: /reorder nishiki market/i });
+      handle.focus();
+      await user.keyboard(" {ArrowDown} ");
+      expect(screen.getByRole("button", { name: /edit nishiki market/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /remove nishiki market from day/i })).toBeDisabled();
+      resolveReorder();
+      expect(await screen.findByRole("button", { name: /edit nishiki market/i })).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: /remove nishiki market from day/i }));
+      expect(screen.getByRole("button", { name: /reorder weekenders coffee/i })).toBeDisabled();
+      resolveRemove();
+      expect(await screen.findByRole("button", { name: /reorder weekenders coffee/i })).toBeEnabled();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
 });

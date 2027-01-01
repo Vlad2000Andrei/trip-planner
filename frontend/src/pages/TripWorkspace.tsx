@@ -69,6 +69,8 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const [dropPinMode, setDropPinMode] = useState(false);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null; initialCoords?: { lat: number; lng: number } | null } | null>(null);
   const tabRefs = useRef<Partial<Record<WorkspaceTab, HTMLButtonElement | null>>>({});
+  const daysRef = useRef<DayWithStops[]>(days);
+  daysRef.current = days;
   const reorderSeqRef = useRef<Record<string, number>>({});
 
   useEffect(() => { setSelectedPlaceId(null); setHoveredPlaceId(null); setDropPinMode(false); setPlaceModal(null); setActiveDayId(null); }, [tripId]);
@@ -175,7 +177,11 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   const handleUpdateDay = async (dayId: string, payload: UpdateDayRequest) => {
     const updated = await updateDay(dayId, payload);
-    setDays((prev) => prev.map((d) => (d.id === dayId ? updated : d)));
+    setDays((prev) => prev.map((d) => (
+      d.id === dayId
+        ? { ...d, title: updated.title, default_travel_mode: updated.default_travel_mode, notes: updated.notes, updated_at: updated.updated_at }
+        : d
+    )));
   };
 
   const handleUpdateStop = async (stopId: string, payload: UpdateDayStopRequest) => {
@@ -192,17 +198,21 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   const handleReorderStops = async (dayId: string, nextStops: DayStop[]) => {
     const seq = (reorderSeqRef.current[dayId] ?? 0) + 1;
     reorderSeqRef.current[dayId] = seq;
-    let previousStops: DayStop[] = [];
-    setDays((prev) => prev.map((d) => {
-      if (d.id !== dayId) return d;
-      previousStops = d.stops;
-      return { ...d, stops: nextStops };
-    }));
+    const prevIds = (daysRef.current.find((d) => d.id === dayId)?.stops ?? []).map((s) => s.id);
+    setDays((prev) => prev.map((d) => (d.id === dayId ? { ...d, stops: nextStops } : d)));
     try {
       const updated = await reorderDayStops(dayId, nextStops.map((s) => s.id));
       if (reorderSeqRef.current[dayId] === seq) setDays((prev) => prev.map((d) => (d.id === dayId ? updated : d)));
     } catch (err) {
-      if (reorderSeqRef.current[dayId] === seq) setDays((prev) => prev.map((d) => (d.id === dayId ? { ...d, stops: previousStops } : d)));
+      if (reorderSeqRef.current[dayId] === seq) {
+        setDays((prev) => prev.map((d) => {
+          if (d.id !== dayId) return d;
+          const byId = new Map(d.stops.map((s) => [s.id, s]));
+          const restored = prevIds.map((id) => byId.get(id)).filter((s): s is DayStop => Boolean(s));
+          const extras = d.stops.filter((s) => !prevIds.includes(s.id));
+          return { ...d, stops: [...restored, ...extras].map((s, position) => ({ ...s, position })) };
+        }));
+      }
       throw err;
     }
   };

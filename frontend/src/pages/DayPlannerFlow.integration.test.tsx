@@ -98,4 +98,47 @@ describe("Day Planner flow integration", () => {
       rectSpy.mockRestore();
     }
   });
+
+  it("preserves reordered stops when an earlier PATCH /days/:id resolves later", async () => {
+    const user = userEvent.setup();
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const li = this.closest("li");
+      const idx = li?.parentElement ? Array.from(li.parentElement.children).indexOf(li) : 0;
+      const top = Math.max(0, idx) * 100;
+      return { top, bottom: top + 80, left: 0, right: 300, width: 300, height: 80, x: 0, y: top, toJSON: () => ({}) };
+    });
+    const days = structuredClone(initialDays);
+    let resolvePatchDay!: (r: Response) => void;
+
+    fetchMock.mockImplementation((input, init) => {
+      const [url, method] = [urlOf(input), init?.method ?? "GET"];
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(trip));
+      if (url === "/api/v1/trips/trip-kyoto/places") return Promise.resolve(json(initialPlaces));
+      if (url === "/api/v1/trips/trip-kyoto/days") return Promise.resolve(json(days));
+      if (url === "/api/v1/days/d-1" && method === "PATCH") return new Promise<Response>((r) => { resolvePatchDay = r; });
+      if (url === "/api/v1/days/d-1/stops/reorder" && method === "PUT") {
+        const { stop_ids } = JSON.parse(String(init?.body)) as { stop_ids: string[] };
+        days[0].stops = stop_ids.map((id, idx) => ({ ...days[0].stops.find((s) => s.id === id)!, position: idx }));
+        return Promise.resolve(json(days[0]));
+      }
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    try {
+      render(<MemoryRouter initialEntries={["/trips/trip-kyoto"]}><Routes><Route path="/trips/:tripId" element={<TripWorkspace initialTab="day-planner" />} /></Routes></MemoryRouter>);
+      expect(await screen.findByText("Nishiki Market")).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByLabelText(/default travel mode/i), "drive");
+      const handle = screen.getByRole("button", { name: /reorder nishiki market/i });
+      handle.focus();
+      await user.keyboard(" {ArrowDown} ");
+      await waitFor(() => expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Weekenders Coffee"));
+
+      resolvePatchDay(json({ ...initialDays[0], default_travel_mode: "drive" }));
+      await waitFor(() => expect(screen.getByLabelText(/default travel mode/i)).toHaveValue("drive"));
+      expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Weekenders Coffee");
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
 });
