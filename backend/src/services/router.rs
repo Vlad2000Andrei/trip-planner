@@ -1,14 +1,18 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::SqlitePool;
 
 use crate::error::AppError;
 use crate::models::day::TravelMode;
 use crate::models::route::{validate_wgs84, GeoJsonLineString, RoutePoint, RoutedLeg};
 
 pub const DEFAULT_ROUTER_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_ROUTE_CACHE_TTL_DAYS: i64 = 30;
 const EARTH_RADIUS_M: f64 = 6_371_000.0;
 const MAX_SCALED_METRIC: f64 = 1e12;
 
@@ -387,6 +391,162 @@ impl RouterProvider for OsrmRouter {
     }
 }
 
+fn round5_str(val: f64) -> String {
+    let rounded = (val * 100_000.0).round() / 100_000.0;
+    format!("{:.5}", if rounded == 0.0 { 0.0 } else { rounded })
+}
+
+/// Builds a normalized `route_cache` key with 5-decimal (~1 m) coordinate rounding.
+pub fn build_route_cache_key(from: RoutePoint, to: RoutePoint, mode: TravelMode) -> String {
+    format!(
+        "v1|{},{}->{},{}|{}",
+        round5_str(from.lat),
+        round5_str(from.lng),
+        round5_str(to.lat),
+        round5_str(to.lng),
+        mode.as_str()
+    )
+}
+
+/// Builds an external Google Maps Directions URL with URL-encoded coordinates and travel mode.
+pub fn external_maps_url(from: RoutePoint, to: RoutePoint, mode: TravelMode) -> String {
+    let travelmode = match mode {
+        TravelMode::Walk => "walking",
+        TravelMode::Bike => "bicycling",
+        TravelMode::Drive => "driving",
+        TravelMode::Transit => "transit",
+    };
+    let mut url = url::Url::parse("https://www.google.com/maps/dir/?api=1")
+        .expect("static Google Maps URL must parse");
+    url.query_pairs_mut()
+        .append_pair("origin", &format!("{:.6},{:.6}", from.lat, from.lng))
+        .append_pair("destination", &format!("{:.6},{:.6}", to.lat, to.lng))
+        .append_pair("travelmode", travelmode);
+    url.into()
+}
+
+pub struct CachedFallbackRouter {
+    pool: SqlitePool,
+    primary: Arc<dyn RouterProvider>,
+    fallback: Arc<dyn RouterProvider>,
+    ttl: ChronoDuration,
+}
+
+impl CachedFallbackRouter {
+    pub fn new(
+        pool: SqlitePool,
+        primary: Arc<dyn RouterProvider>,
+        fallback: Arc<dyn RouterProvider>,
+    ) -> Self {
+        Self {
+            pool,
+            primary,
+            fallback,
+            ttl: ChronoDuration::days(DEFAULT_ROUTE_CACHE_TTL_DAYS),
+        }
+    }
+
+    async fn fetch_cached(&self, key: &str) -> Result<Option<RoutedLeg>, AppError> {
+        let row: Option<(String, i64, i64, String, String)> = sqlx::query_as(
+            "SELECT provider, distance_meters, duration_seconds, geometry_geojson, created_at \
+             FROM route_cache WHERE cache_key = ?1",
+        )
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let Some((provider, distance_m, duration_s, geom_json, ts)) = row else {
+            return Ok(None);
+        };
+        if !matches!(provider.as_str(), "valhalla" | "osrm") || distance_m < 0 || duration_s < 0 {
+            tracing::debug!(cache_key = %key, "ignoring invalid route_cache metadata");
+            return Ok(None);
+        }
+        if let (Ok(geometry), Ok(created)) = (
+            serde_json::from_str::<GeoJsonLineString>(&geom_json),
+            DateTime::parse_from_rfc3339(&ts),
+        ) {
+            if geometry.validate().is_ok()
+                && Utc::now().signed_duration_since(created.with_timezone(&Utc)) < self.ttl
+            {
+                return Ok(Some(RoutedLeg {
+                    provider,
+                    distance_m,
+                    duration_s,
+                    geometry,
+                    is_estimate: false,
+                }));
+            }
+        } else {
+            tracing::debug!(cache_key = %key, "ignoring corrupt route_cache row");
+        }
+        Ok(None)
+    }
+
+    async fn store_cached(&self, key: &str, leg: &RoutedLeg) -> Result<(), AppError> {
+        let geom_json =
+            serde_json::to_string(&leg.geometry).map_err(|e| AppError::internal(e.to_string()))?;
+        sqlx::query(
+            "INSERT INTO route_cache (cache_key, provider, distance_meters, duration_seconds, geometry_geojson, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(cache_key) DO UPDATE SET \
+               provider = excluded.provider, \
+               distance_meters = excluded.distance_meters, \
+               duration_seconds = excluded.duration_seconds, \
+               geometry_geojson = excluded.geometry_geojson, \
+               created_at = excluded.created_at",
+        )
+        .bind(key)
+        .bind(&leg.provider)
+        .bind(leg.distance_m)
+        .bind(leg.duration_s)
+        .bind(&geom_json)
+        .bind(Utc::now().to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RouterProvider for CachedFallbackRouter {
+    fn provider_name(&self) -> &'static str {
+        "cached_fallback"
+    }
+
+    async fn route_leg(
+        &self,
+        from: RoutePoint,
+        to: RoutePoint,
+        mode: TravelMode,
+    ) -> Result<RoutedLeg, AppError> {
+        from.validate()?;
+        to.validate()?;
+        if mode == TravelMode::Transit {
+            return Ok(estimate_leg(from, to, TravelMode::Transit));
+        }
+        let key = build_route_cache_key(from, to, mode);
+        if let Some(cached) = self.fetch_cached(&key).await? {
+            return Ok(cached);
+        }
+
+        for provider in [&self.primary, &self.fallback] {
+            match provider.route_leg(from, to, mode).await {
+                Ok(leg) => {
+                    if !leg.is_estimate && matches!(leg.provider.as_str(), "valhalla" | "osrm") {
+                        self.store_cached(&key, &leg).await?;
+                    }
+                    return Ok(leg);
+                }
+                Err(err) => {
+                    tracing::warn!(provider = provider.provider_name(), error = %err, "routing provider failed");
+                }
+            }
+        }
+        Ok(estimate_leg(from, to, mode))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -620,5 +780,175 @@ mod tests {
         assert!(is_val(router.route_leg(a, b, TravelMode::Transit).await));
         server.verify().await;
         assert_provider_error_and_timeout(OsrmRouter::with_timeout).await;
+    }
+
+    #[test]
+    fn unit_route_cache_key_rounding_and_external_maps_url() {
+        let (a1, a2, a3) = (
+            pt(35.659491, 139.700512),
+            pt(35.659494, 139.700514),
+            pt(35.659501, 139.700512),
+        );
+        let b = pt(35.681236, 139.767125);
+        let k1 = build_route_cache_key(a1, b, TravelMode::Walk);
+        assert_eq!(k1, "v1|35.65949,139.70051->35.68124,139.76713|walk");
+        assert_eq!(k1, build_route_cache_key(a2, b, TravelMode::Walk));
+        assert_ne!(k1, build_route_cache_key(a3, b, TravelMode::Walk));
+        assert_ne!(k1, build_route_cache_key(a1, b, TravelMode::Bike));
+        assert_eq!(
+            build_route_cache_key(pt(-0.000001, 0.000001), pt(0.0, 0.0), TravelMode::Drive),
+            build_route_cache_key(pt(0.000001, -0.000001), pt(0.0, 0.0), TravelMode::Drive)
+        );
+        for (mode, exp) in [
+            (TravelMode::Walk, "walking"),
+            (TravelMode::Bike, "bicycling"),
+            (TravelMode::Drive, "driving"),
+            (TravelMode::Transit, "transit"),
+        ] {
+            let u = url::Url::parse(&external_maps_url(a1, b, mode)).unwrap();
+            let qp: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+            let g = |k| qp.get(k).map(String::as_str);
+            assert_eq!(
+                (u.scheme(), u.host_str(), u.path()),
+                ("https", Some("www.google.com"), "/maps/dir/")
+            );
+            assert_eq!(
+                (g("api"), g("origin"), g("destination"), g("travelmode")),
+                (
+                    Some("1"),
+                    Some("35.659491,139.700512"),
+                    Some("35.681236,139.767125"),
+                    Some(exp)
+                )
+            );
+        }
+    }
+
+    struct StubRouter(
+        &'static str,
+        Arc<std::sync::atomic::AtomicUsize>,
+        std::sync::Mutex<Option<RoutedLeg>>,
+    );
+
+    #[async_trait]
+    impl RouterProvider for StubRouter {
+        fn provider_name(&self) -> &'static str {
+            self.0
+        }
+        async fn route_leg(
+            &self,
+            _: RoutePoint,
+            _: RoutePoint,
+            _: TravelMode,
+        ) -> Result<RoutedLeg, AppError> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.2
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| gw("stub down"))
+        }
+    }
+
+    #[tokio::test]
+    async fn component_cached_fallback_router_cache_ttl_fallback_outage_and_transit() {
+        use crate::db::test_support::TestDb;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::Mutex;
+
+        let db = TestDb::new().await;
+        let pool = db.pool().clone();
+        let (a, b) = (pt(35.659491, 139.700511), pt(35.681236, 139.767125));
+        let line = GeoJsonLineString::new(vec![[a.lng, a.lat], [b.lng, b.lat]]);
+        let mk_leg = |prov: &str, d, s| RoutedLeg {
+            provider: prov.into(),
+            distance_m: d,
+            duration_s: s,
+            geometry: line.clone(),
+            is_estimate: false,
+        };
+        let cache_cnt = |k: String| {
+            let p = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM route_cache WHERE cache_key = ?1",
+                )
+                .bind(k)
+                .fetch_one(&p)
+                .await
+                .unwrap()
+            }
+        };
+
+        let (vc, oc) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let v = Arc::new(StubRouter(
+            "valhalla",
+            vc.clone(),
+            Mutex::new(Some(mk_leg("valhalla", 1200, 800))),
+        ));
+        let o = Arc::new(StubRouter(
+            "osrm",
+            oc.clone(),
+            Mutex::new(Some(mk_leg("osrm", 1250, 820))),
+        ));
+        let router = CachedFallbackRouter::new(pool.clone(), v.clone(), o.clone());
+        assert_eq!(router.provider_name(), "cached_fallback");
+
+        let leg1 = router.route_leg(a, b, TravelMode::Walk).await.unwrap();
+        assert_leg(&leg1, "valhalla", 1200, 800, false);
+        assert_eq!(
+            router
+                .route_leg(pt(35.659494, 139.700514), b, TravelMode::Walk)
+                .await
+                .unwrap(),
+            leg1
+        );
+        assert_eq!((vc.load(SeqCst), oc.load(SeqCst)), (1, 0));
+
+        let key = build_route_cache_key(a, b, TravelMode::Walk);
+        sqlx::query("UPDATE route_cache SET created_at = ?1 WHERE cache_key = ?2")
+            .bind((Utc::now() - ChronoDuration::days(31)).to_rfc3339())
+            .bind(&key)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = router.route_leg(a, b, TravelMode::Walk).await.unwrap();
+        assert_eq!(vc.load(SeqCst), 2);
+
+        sqlx::query("UPDATE route_cache SET geometry_geojson = '{bad' WHERE cache_key = ?1")
+            .bind(&key)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = router.route_leg(a, b, TravelMode::Walk).await.unwrap();
+        assert_eq!(vc.load(SeqCst), 3);
+
+        *v.2.lock().unwrap() = None;
+        let bk1 = router.route_leg(a, b, TravelMode::Bike).await.unwrap();
+        assert_leg(&bk1, "osrm", 1250, 820, false);
+        assert_eq!(router.route_leg(a, b, TravelMode::Bike).await.unwrap(), bk1);
+        assert_eq!((vc.load(SeqCst), oc.load(SeqCst)), (4, 1));
+
+        *o.2.lock().unwrap() = None;
+        let est = router.route_leg(a, b, TravelMode::Drive).await.unwrap();
+        assert!(est.is_estimate && est.provider == "estimate");
+        assert_eq!(
+            cache_cnt(build_route_cache_key(a, b, TravelMode::Drive)).await,
+            0
+        );
+
+        *v.2.lock().unwrap() = Some(mk_leg("valhalla", 6400, 900));
+        let rec = router.route_leg(a, b, TravelMode::Drive).await.unwrap();
+        assert_leg(&rec, "valhalla", 6400, 900, false);
+
+        let (vb, ob) = (vc.load(SeqCst), oc.load(SeqCst));
+        let tr = router.route_leg(a, b, TravelMode::Transit).await.unwrap();
+        assert!(tr.is_estimate && tr.provider == "estimate");
+        assert_eq!((vc.load(SeqCst), oc.load(SeqCst)), (vb, ob));
+        assert_eq!(
+            cache_cnt(build_route_cache_key(a, b, TravelMode::Transit)).await,
+            0
+        );
+        db.close().await;
     }
 }

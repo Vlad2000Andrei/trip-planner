@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::error::AppError;
+use crate::models::day::TravelMode;
 
 pub(crate) fn validate_wgs84(lat: f64, lng: f64) -> Result<(), AppError> {
     if lat.is_finite()
@@ -71,6 +72,36 @@ pub struct RoutedLeg {
     pub is_estimate: bool,
 }
 
+#[derive(Debug, Deserialize, Default, PartialEq, Eq, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DayRouteQuery {
+    #[serde(default)]
+    pub include_hotel_anchors: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct DayRouteLeg {
+    pub from_stop_id: String,
+    pub to_stop_id: String,
+    pub mode: TravelMode,
+    pub provider: String,
+    pub is_estimate: bool,
+    pub distance_meters: i64,
+    pub duration_seconds: i64,
+    pub geometry_geojson: GeoJsonLineString,
+    pub external_maps_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct DayRouteResponse {
+    pub day_id: String,
+    pub date: String,
+    pub default_travel_mode: TravelMode,
+    pub total_distance_meters: i64,
+    pub total_duration_seconds: i64,
+    pub legs: Vec<DayRouteLeg>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -134,5 +165,43 @@ mod tests {
         let _ = RoutePoint::schema();
         let _ = GeoJsonLineString::schema();
         let _ = RoutedLeg::schema();
+    }
+
+    #[test]
+    fn unit_day_route_dto_serde_and_openapi_schema() {
+        use crate::models::day::TravelMode;
+        let q_def: DayRouteQuery = serde_json::from_str("{}").unwrap();
+        assert!(!q_def.include_hotel_anchors);
+        let q_true: DayRouteQuery =
+            serde_json::from_str(r#"{"include_hotel_anchors":true}"#).unwrap();
+        assert!(q_true.include_hotel_anchors);
+
+        let leg = DayRouteLeg {
+            from_stop_id: "s1".to_owned(),
+            to_stop_id: "s2".to_owned(),
+            mode: TravelMode::Transit,
+            provider: "estimate".to_owned(),
+            is_estimate: true,
+            distance_meters: 1500,
+            duration_seconds: 570,
+            geometry_geojson: GeoJsonLineString::new(vec![[139.70, 35.65], [139.76, 35.68]]),
+            external_maps_url: "https://www.google.com/maps/dir/?api=1&origin=35.650000%2C139.700000&destination=35.680000%2C139.760000&travelmode=transit".to_owned(),
+        };
+        let resp = DayRouteResponse {
+            day_id: "d1".to_owned(),
+            date: "2026-10-12".to_owned(),
+            default_travel_mode: TravelMode::Walk,
+            total_distance_meters: 1500,
+            total_duration_seconds: 570,
+            legs: vec![leg],
+        };
+        let json = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json["legs"][0]["mode"], json!("transit"));
+        assert_eq!(json["legs"][0]["is_estimate"], json!(true));
+        let roundtrip: DayRouteResponse = serde_json::from_value(json).unwrap();
+        assert_eq!(roundtrip, resp);
+
+        let _ = DayRouteLeg::schema();
+        let _ = DayRouteResponse::schema();
     }
 }

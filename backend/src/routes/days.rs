@@ -8,7 +8,8 @@ use crate::models::day::{
     AddDayStopRequest, DayStop, DayWithStops, ReorderStopsRequest, UpdateDayRequest,
     UpdateDayStopRequest,
 };
-use crate::routes::{parse_uuid, ApiJson};
+use crate::models::route::{DayRouteQuery, DayRouteResponse};
+use crate::routes::{parse_uuid, ApiJson, ApiQuery};
 use crate::services::day_service;
 
 #[utoipa::path(
@@ -148,6 +149,37 @@ pub async fn reorder_stops(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/days/{id}/route",
+    tag = "days",
+    params(
+        ("id" = String, Path, description = "Day UUID", format = "uuid"),
+        DayRouteQuery
+    ),
+    responses(
+        (status = 200, description = "Computed or cached leg routes for the day", body = DayRouteResponse),
+        (status = 400, description = "Invalid day UUID or query parameters", body = ErrorResponse),
+        (status = 404, description = "Day not found", body = ErrorResponse)
+    )
+)]
+pub async fn get_day_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    ApiQuery(query): ApiQuery<DayRouteQuery>,
+) -> Result<Json<DayRouteResponse>, AppError> {
+    let day_id = parse_uuid(&id)?;
+    Ok(Json(
+        day_service::get_day_route(
+            &state.pool,
+            state.router.as_ref(),
+            &day_id,
+            query.include_hotel_anchors,
+        )
+        .await?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -262,6 +294,13 @@ mod tests {
 
         for (m, u, ct, b) in [
             (get.clone(), "/api/v1/trips/not-a-uuid/days", None, ""),
+            (get.clone(), "/api/v1/days/not-a-uuid/route", None, ""),
+            (
+                get.clone(),
+                &format!("/api/v1/days/{ok}/route?include_hotel_anchors=maybe"),
+                None,
+                "",
+            ),
             (patch.clone(), "/api/v1/days/not-a-uuid", j, "{}"),
             (post.clone(), "/api/v1/days/not-a-uuid/stops", j, &add_ok),
             (patch.clone(), "/api/v1/stops/not-a-uuid", j, "{}"),
@@ -307,7 +346,8 @@ mod tests {
         }
 
         for (m, u, ct, b) in [
-            (get, format!("/api/v1/trips/{miss}/days"), None, ""),
+            (get.clone(), format!("/api/v1/trips/{miss}/days"), None, ""),
+            (get, format!("/api/v1/days/{miss}/route"), None, ""),
             (patch.clone(), format!("/api/v1/days/{miss}"), j, "{}"),
             (post, format!("/api/v1/days/{miss}/stops"), j, &add_ok),
             (patch, format!("/api/v1/stops/{miss}"), j, "{}"),

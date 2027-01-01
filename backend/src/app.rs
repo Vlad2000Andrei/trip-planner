@@ -20,32 +20,53 @@ use crate::models::place::{
     CreatePlaceRequest, Place, PlaceCategory, PlacePriority, PlaceStatus, ScheduledDayRef,
     UpdatePlaceRequest,
 };
+use crate::models::route::{DayRouteLeg, DayRouteResponse, GeoJsonLineString, RoutePoint};
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
 use crate::routes::{days, geo, places, trips};
 use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
+use crate::services::router::{CachedFallbackRouter, OsrmRouter, RouterProvider, ValhallaRouter};
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
     pub config: AppConfig,
     pub geocoder: Arc<dyn Geocoder>,
+    pub router: Arc<dyn RouterProvider>,
 }
 
 impl AppState {
+    fn default_router(pool: SqlitePool, config: &AppConfig) -> Arc<dyn RouterProvider> {
+        let valhalla = Arc::new(ValhallaRouter::new(&config.valhalla_base_url));
+        let osrm = Arc::new(OsrmRouter::new(&config.osrm_base_url));
+        Arc::new(CachedFallbackRouter::new(pool, valhalla, osrm))
+    }
+
     pub fn new(pool: SqlitePool, config: AppConfig) -> Self {
         let photon = PhotonGeocoder::new(&config.photon_base_url);
         let geocoder: Arc<dyn Geocoder> = Arc::new(CachedGeocoder::new(pool.clone(), photon));
-        Self::with_geocoder(pool, config, geocoder)
+        let router = Self::default_router(pool.clone(), &config);
+        Self::with_services(pool, config, geocoder, router)
     }
 
     pub fn with_geocoder(pool: SqlitePool, config: AppConfig, geocoder: Arc<dyn Geocoder>) -> Self {
+        let router = Self::default_router(pool.clone(), &config);
+        Self::with_services(pool, config, geocoder, router)
+    }
+
+    pub fn with_services(
+        pool: SqlitePool,
+        config: AppConfig,
+        geocoder: Arc<dyn Geocoder>,
+        router: Arc<dyn RouterProvider>,
+    ) -> Self {
         Self {
             pool,
             config,
             geocoder,
+            router,
         }
     }
 }
@@ -74,6 +95,7 @@ impl AppState {
         crate::routes::days::update_stop,
         crate::routes::days::delete_stop,
         crate::routes::days::reorder_stops,
+        crate::routes::days::get_day_route,
         crate::routes::geo::search_places
     ),
     components(schemas(
@@ -100,6 +122,10 @@ impl AppState {
         AddDayStopRequest,
         UpdateDayStopRequest,
         ReorderStopsRequest,
+        RoutePoint,
+        GeoJsonLineString,
+        DayRouteLeg,
+        DayRouteResponse,
         GeoResult
     ))
 )]
@@ -140,6 +166,7 @@ pub fn build_router(state: AppState) -> Router {
             patch(days::update_stop).delete(days::delete_stop),
         )
         .route("/days/{id}/stops/reorder", put(days::reorder_stops))
+        .route("/days/{id}/route", get(days::get_day_route))
         .route("/geo/search", get(geo::search_places));
     let api_router = Router::new()
         .route("/", any(api_not_found))
@@ -212,6 +239,18 @@ pub mod test_support {
             let db = TestDb::new().await;
             let config = AppConfig::for_test(db.url().to_owned(), None);
             let router = build_router(AppState::with_geocoder(db.pool().clone(), config, geocoder));
+            Self { db, router }
+        }
+
+        pub async fn with_routing_base_urls(
+            valhalla_base_url: impl Into<String>,
+            osrm_base_url: impl Into<String>,
+        ) -> Self {
+            let db = TestDb::new().await;
+            let mut config = AppConfig::for_test(db.url().to_owned(), None);
+            config.valhalla_base_url = valhalla_base_url.into();
+            config.osrm_base_url = osrm_base_url.into();
+            let router = build_router(AppState::new(db.pool().clone(), config));
             Self { db, router }
         }
     }
