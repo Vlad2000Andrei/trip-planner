@@ -2,6 +2,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::error::AppError;
 
+pub mod accommodation;
 pub mod day;
 pub mod geo;
 pub mod place;
