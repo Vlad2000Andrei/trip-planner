@@ -26,11 +26,15 @@ use crate::models::place::{
 use crate::models::route::{
     DayRouteLeg, DayRouteResponse, GeoJsonLineString, OptimizeDayResponse, RouteLegKind, RoutePoint,
 };
+use crate::models::transport::{
+    CreateTransportRequest, DayTransport, Transport, TransportDayRole, TransportMode,
+    UpdateTransportRequest,
+};
 use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
-use crate::routes::{accommodations, days, geo, places, trips};
+use crate::routes::{accommodations, days, geo, places, transports, trips};
 use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
 use crate::services::router::{CachedFallbackRouter, OsrmRouter, RouterProvider, ValhallaRouter};
 
@@ -98,6 +102,10 @@ impl AppState {
         crate::routes::accommodations::create_accommodation,
         crate::routes::accommodations::update_accommodation,
         crate::routes::accommodations::delete_accommodation,
+        crate::routes::transports::list_transports,
+        crate::routes::transports::create_transport,
+        crate::routes::transports::update_transport,
+        crate::routes::transports::delete_transport,
         crate::routes::days::list_days,
         crate::routes::days::update_day,
         crate::routes::days::add_stop,
@@ -128,6 +136,12 @@ impl AppState {
         DayStayingAccommodation,
         CreateAccommodationRequest,
         UpdateAccommodationRequest,
+        TransportMode,
+        TransportDayRole,
+        Transport,
+        DayTransport,
+        CreateTransportRequest,
+        UpdateTransportRequest,
         TravelMode,
         DayStopPlace,
         DayStop,
@@ -182,6 +196,14 @@ pub fn build_router(state: AppState) -> Router {
             "/accommodations/{id}",
             patch(accommodations::update_accommodation)
                 .delete(accommodations::delete_accommodation),
+        )
+        .route(
+            "/trips/{id}/transports",
+            get(transports::list_transports).post(transports::create_transport),
+        )
+        .route(
+            "/transports/{id}",
+            patch(transports::update_transport).delete(transports::delete_transport),
         )
         .route("/trips/{id}/days", get(days::list_days))
         .route("/days/{id}", patch(days::update_day))

@@ -7,6 +7,7 @@ pub mod day;
 pub mod geo;
 pub mod place;
 pub mod route;
+pub mod transport;
 pub mod trip;
 
 macro_rules! db_enum {
@@ -24,6 +25,14 @@ macro_rules! db_enum {
                     $($str => Ok(Self::$var),)+
                     _ => Err(AppError::internal(format!(concat!("corrupt ", $col, " {:?}"), raw))),
                 }
+            }
+        }
+        impl sqlx::Type<sqlx::Sqlite> for $name {
+            fn type_info() -> sqlx::sqlite::SqliteTypeInfo { <String as sqlx::Type<sqlx::Sqlite>>::type_info() }
+        }
+        impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for $name {
+            fn decode(v: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
+                Self::from_db_str(&<String as sqlx::Decode<sqlx::Sqlite>>::decode(v)?).map_err(Into::into)
             }
         }
     };

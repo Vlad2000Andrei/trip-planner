@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use crate::error::AppError;
 use crate::models::accommodation::{Accommodation, DayStayingAccommodation};
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
+use crate::models::transport::DayTransport;
 use crate::models::{
     db_enum, deserialize_nullable_option, validate_bounded_optional_text,
     validate_positive_duration,
@@ -71,7 +72,7 @@ pub struct DayWithStops {
     pub stops: Vec<DayStop>,
     pub staying_accommodations: Vec<DayStayingAccommodation>,
     pub check_out_accommodations: Vec<Accommodation>,
-    pub transports: Vec<serde_json::Value>,
+    pub transports: Vec<DayTransport>,
     pub created_at: String,
     pub updated_at: String,
 }
