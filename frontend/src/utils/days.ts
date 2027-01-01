@@ -23,6 +23,23 @@ export function reorderStopList(stops: readonly DayStop[], activeId: string, ove
   return arrayMove([...stops], oldIdx, newIdx).map((stop, position) => ({ ...stop, position }));
 }
 
+export const addStopToDay = (day: DayWithStops, stop: DayStop): DayWithStops =>
+  day.stops.some((s) => s.id === stop.id)
+    ? day
+    : { ...day, stops: [...day.stops, stop].sort((a, b) => a.position - b.position) };
+
+export const addStopToPlaces = (
+  places: readonly Place[],
+  day: Pick<DayWithStops, "id" | "date" | "day_number">,
+  stop: DayStop,
+): Place[] =>
+  places.map((p) => {
+    if (p.id !== stop.place_id || p.scheduled_days.some((d) => d.stop_id === stop.id)) return p;
+    const next = [...p.scheduled_days, { day_id: day.id, date: day.date, day_number: day.day_number, stop_id: stop.id }]
+      .sort((a, b) => a.day_number - b.day_number || a.date.localeCompare(b.date));
+    return { ...p, scheduled_days: next };
+  });
+
 export const removeStopFromDay = (day: DayWithStops, stopId: string): DayWithStops => ({
   ...day,
   stops: day.stops.filter((s) => s.id !== stopId).map((s, position) => ({ ...s, position })),

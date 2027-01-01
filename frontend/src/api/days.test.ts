@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client";
-import { addDayStop, deleteDayStop, listDays, reorderDayStops, updateDay, updateDayStop, type DayStop, type DayWithStops } from "./days";
+import { addDayStop, deleteDayStop, getDayRoute, listDays, reorderDayStops, updateDay, updateDayStop, type DayRouteResponse, type DayStop, type DayWithStops } from "./days";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const ts = "2026-05-01T00:00:00Z";
@@ -54,5 +54,26 @@ describe("days API client", () => {
     await expect(reorderDayStops("day-1", [])).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" } satisfies Partial<ApiError>);
     fetchMock.mockResolvedValueOnce(json({ error: { code: "PLACE_ALREADY_SCHEDULED", message: "Duplicate" } }, 409));
     await expect(addDayStop("day-1", { place_id: "place-1" })).rejects.toMatchObject({ status: 409, code: "PLACE_ALREADY_SCHEDULED" });
+  });
+
+  it("getDayRoute fetches route with optional hotel anchors and AbortSignal", async () => {
+    const route: DayRouteResponse = {
+      day_id: "day-1", date: "2099-10-12", default_travel_mode: "walk",
+      total_distance_meters: 850, total_duration_seconds: 660,
+      legs: [{
+        from_stop_id: "s-1", to_stop_id: "s-2", mode: "walk", provider: "valhalla", is_estimate: false,
+        distance_meters: 850, duration_seconds: 660,
+        geometry_geojson: { type: "LineString", coordinates: [[135.7649, 35.005], [135.763, 35.006]] },
+        external_maps_url: "https://www.google.com/maps/dir/?api=1&travelmode=walking",
+      }],
+    };
+    const c = new AbortController();
+    fetchMock.mockResolvedValueOnce(json(route));
+    expect(await getDayRoute("day/1", undefined, c.signal)).toEqual(route);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/days/day%2F1/route", expect.objectContaining({ signal: c.signal }));
+
+    fetchMock.mockResolvedValueOnce(json(route));
+    await getDayRoute("day/1", { includeHotelAnchors: true });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/days/day%2F1/route?include_hotel_anchors=true", expect.any(Object));
   });
 });

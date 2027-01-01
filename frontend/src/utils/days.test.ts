@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayStop, DayWithStops } from "../api/days";
 import type { Place } from "../api/places";
-import { formatDayTabDate, removeStopFromDay, removeStopFromPlaces, reorderStopList, validateDayMetaForm, validateStopEditForm } from "./days";
+import { addStopToDay, addStopToPlaces, formatDayTabDate, removeStopFromDay, removeStopFromPlaces, reorderStopList, validateDayMetaForm, validateStopEditForm } from "./days";
 
 const ts = "2026-05-01T00:00:00Z";
 const makeStop = (id: string, position: number): DayStop => ({
@@ -26,6 +26,18 @@ describe("days utils", () => {
     expect(removeStopFromDay(sampleDay, "s2").stops.map((s) => [s.id, s.position])).toEqual([["s1", 0], ["s3", 1]]);
     const places: Place[] = [{ ...sampleDay.stops[0].place, scheduled_days: [{ day_id: "d-1", date: "2099-10-12", day_number: 1, stop_id: "s1" }, { day_id: "d-2", date: "2099-10-13", day_number: 2, stop_id: "s9" }] }];
     expect(removeStopFromPlaces(places, "s1")[0].scheduled_days).toEqual([{ day_id: "d-2", date: "2099-10-13", day_number: 2, stop_id: "s9" }]);
+  });
+
+  it("addStopToDay and addStopToPlaces append cleanly without duplicating existing stop IDs", () => {
+    const newStop = makeStop("s4", 3);
+    const updatedDay = addStopToDay(sampleDay, newStop);
+    expect(updatedDay.stops.map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(addStopToDay(updatedDay, newStop).stops).toHaveLength(4);
+
+    const places: Place[] = [{ ...newStop.place, scheduled_days: [] }];
+    const withStop = addStopToPlaces(places, sampleDay, newStop);
+    expect(withStop[0].scheduled_days).toEqual([{ day_id: "d-1", date: "2099-10-12", day_number: 1, stop_id: "s4" }]);
+    expect(addStopToPlaces(withStop, sampleDay, newStop)[0].scheduled_days).toHaveLength(1);
   });
 
   it("formatDayTabDate formats ISO dates in UTC without timezone drift", () => {
