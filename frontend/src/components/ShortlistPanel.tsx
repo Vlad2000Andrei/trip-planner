@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { Clock, Coffee, Compass, ExternalLink, MapPin, Pencil, Plus, Search, Sparkles, Trash2, Utensils, Wine } from "lucide-react";
+import { ArrowUpDown, Clock, Coffee, Compass, ExternalLink, MapPin, Navigation, Pencil, Plus, Search, Sparkles, Trash2, Utensils, Wine } from "lucide-react";
 import type { Place, PlaceCategory, PlacePriority, PlaceStatus } from "../api/places";
-import { CATEGORY_META, DEFAULT_PLACE_FILTER, filterPlaces, formatDuration, formatScheduledBadge, isSafeHttpUrl, PLACE_CATEGORIES, PLACE_PRIORITIES, PLACE_STATUSES, PRIORITY_META, STATUS_META, type PlaceFilterState } from "../utils/places";
+import { formatDistance, hasFiniteCoords, type LatLng } from "../utils/geo";
+import { CATEGORY_META, DEFAULT_PLACE_FILTER, filterPlaces, formatDuration, formatScheduledBadge, isSafeHttpUrl, PLACE_CATEGORIES, PLACE_PRIORITIES, PLACE_STATUSES, PRIORITY_META, rankShortlistPlaces, STATUS_META, type PlaceFilterState } from "../utils/places";
 import { formatCount } from "../utils/trips";
 
 export interface ShortlistPanelProps {
   places: Place[];
+  userCoords?: LatLng | null;
+  sortByDistance?: boolean;
+  onSortByDistanceChange?: (next: boolean) => void;
   selectedPlaceId?: string | null;
   hoveredPlaceId?: string | null;
   onSelectPlace?: (place: Place) => void;
@@ -17,8 +21,12 @@ export interface ShortlistPanelProps {
 
 const ICONS: Record<PlaceCategory, typeof Utensils> = { food: Utensils, coffee: Coffee, drinks: Wine, activity: Compass, other: Sparkles };
 
-export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSelectPlace, onHoverPlace, onAddPlace, onEditPlace, onDeletePlace }: ShortlistPanelProps) {
+export function ShortlistPanel({
+  places, userCoords = null, sortByDistance, onSortByDistanceChange,
+  selectedPlaceId, hoveredPlaceId, onSelectPlace, onHoverPlace, onAddPlace, onEditPlace, onDeletePlace,
+}: ShortlistPanelProps) {
   const [filter, setFilter] = useState<PlaceFilterState>(DEFAULT_PLACE_FILTER);
+  const [internalSortByDistance, setInternalSortByDistance] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Place | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -30,9 +38,18 @@ export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSele
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pendingDelete, isDeleting]);
 
+  const hasUserCoords = hasFiniteCoords(userCoords);
+  const effectiveSortByDistance = hasUserCoords && (sortByDistance ?? internalSortByDistance);
   const filtered = filterPlaces(places, filter);
+  const ranked = rankShortlistPlaces(filtered, userCoords, effectiveSortByDistance);
   const unscheduledCount = places.filter((p) => p.scheduled_days.length === 0).length;
   const hasFilters = filter.category !== "all" || filter.priority !== "all" || filter.status !== "all" || filter.unscheduledOnly || filter.q.trim() !== "";
+
+  const handleToggleDistanceSort = () => {
+    const next = !effectiveSortByDistance;
+    if (sortByDistance === undefined) setInternalSortByDistance(next);
+    onSortByDistanceChange?.(next);
+  };
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete || isDeleting) return;
@@ -75,6 +92,19 @@ export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSele
             <input type="checkbox" checked={filter.unscheduledOnly} onChange={(e) => setFilter((f) => ({ ...f, unscheduledOnly: e.target.checked }))} className="rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
             Unscheduled only
           </label>
+          {hasUserCoords && (
+            <button
+              type="button"
+              aria-pressed={effectiveSortByDistance}
+              onClick={handleToggleDistanceSort}
+              className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                effectiveSortByDistance ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+              Sort by Distance
+            </button>
+          )}
         </div>
       </div>
 
@@ -99,7 +129,7 @@ export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSele
         </div>
       ) : (
         <ul className="space-y-2.5">
-          {filtered.map((place) => {
+          {ranked.map(({ place, distanceMeters }) => {
             const cat = CATEGORY_META[place.category];
             const prio = PRIORITY_META[place.priority];
             const Icon = ICONS[place.category];
@@ -125,6 +155,11 @@ export function ShortlistPanel({ places, selectedPlaceId, hoveredPlaceId, onSele
                       </span>
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${prio.badgeClass}`}>{prio.label}</span>
                       {place.status !== "shortlist" && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_META[place.status].badgeClass}`}>{STATUS_META[place.status].label}</span>}
+                      {distanceMeters !== null && (
+                        <span data-testid={`distance-badge-${place.id}`} className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 ring-1 ring-sky-600/20">
+                          <Navigation className="h-3 w-3" aria-hidden="true" />{formatDistance(distanceMeters)}
+                        </span>
+                      )}
                     </div>
                     <h4 className="mt-1.5 truncate text-sm font-semibold text-slate-900">{place.name}</h4>
                     {(place.neighborhood || duration) && (

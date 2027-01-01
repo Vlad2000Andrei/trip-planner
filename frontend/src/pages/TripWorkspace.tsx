@@ -10,6 +10,7 @@ import { AccommodationFormModal } from "../components/AccommodationFormModal";
 import { DayPlannerPanel } from "../components/DayPlannerPanel";
 import { LogisticsPanel } from "../components/LogisticsPanel";
 import { MobileBookingsView } from "../components/MobileBookingsView";
+import { MobileMapView } from "../components/MobileMapView";
 import { MobileNav, type MobileTab } from "../components/MobileNav";
 import { MobileTodayView } from "../components/MobileTodayView";
 import { OptimizePreviewModal } from "../components/OptimizePreviewModal";
@@ -19,6 +20,7 @@ import { ShortlistPanel } from "../components/ShortlistPanel";
 import { TransportFormModal } from "../components/TransportFormModal";
 import { TripMap } from "../components/TripMap";
 import { DEFAULT_MAP_ZOOM } from "../components/mapConfig";
+import { useGeolocation } from "../hooks/useGeolocation";
 import { useIsMobile } from "../hooks/useMediaQuery";
 import { resolveTodayOrFirstDay } from "../utils/date";
 import { addStopToDay, addStopToPlaces, formatDayTabDate, removeStopFromDay, removeStopFromPlaces } from "../utils/days";
@@ -56,6 +58,8 @@ function RetryAlert({ message, onRetry }: { message: string; onRetry: () => void
 export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWorkspaceProps) {
   const { tripId } = useParams<{ tripId: string }>();
   const isMobile = useIsMobile();
+  const geolocation = useGeolocation();
+  const [sortByDistance, setSortByDistance] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
   const [mobileTab, setMobileTab] = useState<MobileTab>("today");
   const [trip, setTrip] = useState<TripSummary | null>(null);
@@ -104,14 +108,26 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
   tripIdRef.current = tripId;
   const optimizeRefreshAbortRef = useRef<AbortController | null>(null);
   const daysRefreshAbortRef = useRef<AbortController | null>(null);
+  const pendingAutoSortRef = useRef(false);
 
   useEffect(() => {
     optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort();
+    pendingAutoSortRef.current = false;
+    setSortByDistance(false);
     setMobileTab("today");
     setSelectedPlaceId(null); setHoveredPlaceId(null); setFocusPoint(null); setDropPinMode(false); setPlaceModal(null); setStayModal(null); setTransportModal(null);
     setActiveDayId(null); setIncludeHotelAnchors(false); setDayRoute(null); setRouteLoading(false); setRouteError(null); setReorderingCounts({}); setPullShortlistOpen(false); setOptimizeOpen(false);
     return () => { optimizeRefreshAbortRef.current?.abort(); daysRefreshAbortRef.current?.abort(); };
   }, [tripId]);
+
+  useEffect(() => {
+    if (geolocation.status === "ready" && geolocation.coords && pendingAutoSortRef.current) {
+      pendingAutoSortRef.current = false;
+      setSortByDistance(true);
+    } else if (geolocation.status === "error") {
+      pendingAutoSortRef.current = false;
+    }
+  }, [geolocation.status, geolocation.coords]);
 
   useEffect(() => {
     if (!tripId) {
@@ -436,6 +452,9 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
       {!placesLoading && !placesError && (
         <ShortlistPanel
           places={places}
+          userCoords={geolocation.coords}
+          sortByDistance={sortByDistance}
+          onSortByDistanceChange={setSortByDistance}
           selectedPlaceId={selectedPlaceId}
           hoveredPlaceId={hoveredPlaceId}
           onSelectPlace={(p) => {
@@ -451,33 +470,44 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
     </div>
   );
 
-  const mapElement = (
-    <TripMap
-      places={places}
-      accommodations={accommodations}
-      transports={transports}
-      activeDay={activeDay}
-      dayRoute={dayRoute}
-      tripCenter={tripCenter}
-      tripZoom={trip?.default_zoom ?? DEFAULT_MAP_ZOOM}
-      fitKey={trip?.id ?? null}
-      selectedPlaceId={selectedPlaceId}
-      hoveredPlaceId={hoveredPlaceId}
-      focusPoint={focusPoint}
-      dropPinMode={dropPinMode}
-      onAddToDay={activeDay ? handleAddPlaceIdToDay : undefined}
-      onSelectPlace={(p) => setSelectedPlaceId(p?.id ?? null)}
-      onHoverPlace={setHoveredPlaceId}
-      onEditPlace={(p) => setPlaceModal({ place: p })}
-      onToggleDropPin={trip ? () => setDropPinMode((v) => !v) : undefined}
-      onDropPin={(coords) => {
-        setDropPinMode(false);
-        setActiveTab("shortlists");
-        setMobileTab("shortlists");
-        setPlaceModal({ place: null, initialCoords: coords });
-      }}
-    />
-  );
+  const handleNearMe = () => {
+    pendingAutoSortRef.current = true;
+    geolocation.requestLocation();
+  };
+
+  const handleClearLocation = () => {
+    pendingAutoSortRef.current = false;
+    setSortByDistance(false);
+    geolocation.clearLocation();
+  };
+
+  const sharedMapProps = {
+    places,
+    accommodations,
+    transports,
+    activeDay,
+    dayRoute,
+    tripCenter,
+    tripZoom: trip?.default_zoom ?? DEFAULT_MAP_ZOOM,
+    fitKey: trip?.id ?? null,
+    selectedPlaceId,
+    hoveredPlaceId,
+    focusPoint,
+    dropPinMode,
+    onAddToDay: activeDay ? handleAddPlaceIdToDay : undefined,
+    onSelectPlace: (p: Place | null) => setSelectedPlaceId(p?.id ?? null),
+    onHoverPlace: setHoveredPlaceId,
+    onEditPlace: (p: Place) => setPlaceModal({ place: p }),
+    onToggleDropPin: trip ? () => setDropPinMode((v) => !v) : undefined,
+    onDropPin: (coords: { lat: number; lng: number }) => {
+      setDropPinMode(false);
+      setActiveTab("shortlists");
+      setMobileTab("shortlists");
+      setPlaceModal({ place: null, initialCoords: coords });
+    },
+  };
+
+  const mapElement = <TripMap {...sharedMapProps} />;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -508,7 +538,14 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           {tripStatusNotice ? (
             <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">{tripStatusNotice}</div>
           ) : trip && mobileTab === "map" ? (
-            <div className="relative min-h-[320px] flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))]">{mapElement}</div>
+            <div className="relative min-h-[320px] flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))]">
+              <MobileMapView
+                {...sharedMapProps}
+                geolocation={geolocation}
+                onRequestLocation={handleNearMe}
+                onClearLocation={handleClearLocation}
+              />
+            </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
               {trip && mobileTab === "today" && (

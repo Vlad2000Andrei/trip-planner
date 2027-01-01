@@ -1,4 +1,5 @@
 import type { CreatePlaceRequest, Place, PlaceCategory, PlacePriority, PlaceStatus, UpdatePlaceRequest } from "../api/places";
+import { hasFiniteCoords, haversineMeters, sortPlacesByProximity, type LatLng, type RankedPlace } from "./geo";
 
 export const PLACE_CATEGORIES: readonly PlaceCategory[] = ["food", "coffee", "drinks", "activity", "other"];
 export const PLACE_PRIORITIES: readonly PlacePriority[] = ["must_do", "idea", "backup"];
@@ -76,6 +77,24 @@ export function matchesPlaceFilter(place: Place, f: PlaceFilterState): boolean {
   return [place.name, place.neighborhood, place.address, place.notes, ...place.tags].some((s) => s?.toLowerCase().includes(q));
 }
 export const filterPlaces = (places: readonly Place[], f: PlaceFilterState): Place[] => places.filter((p) => matchesPlaceFilter(p, f));
+
+/** Attaches Haversine distances from userCoords when valid and optionally sorts nearest-first without mutating input order otherwise. */
+export function rankShortlistPlaces(
+  places: readonly Place[],
+  userCoords: LatLng | null | undefined,
+  sortByDistance: boolean,
+): RankedPlace[] {
+  if (!hasFiniteCoords(userCoords)) {
+    return places.map((place) => ({ place, distanceMeters: null }));
+  }
+  if (sortByDistance) {
+    return sortPlacesByProximity(places, userCoords);
+  }
+  return places.map((place) => ({
+    place,
+    distanceMeters: hasFiniteCoords(place) ? haversineMeters(userCoords.lat, userCoords.lng, place.lat, place.lng) : null,
+  }));
+}
 
 export const placeToFormValues = (place?: Place | null, initialCoords?: { lat: number; lng: number } | null): PlaceFormValues => ({
   name: place?.name ?? "", category: place?.category ?? "food", priority: place?.priority ?? "idea", status: place?.status ?? "shortlist",

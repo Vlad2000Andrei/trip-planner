@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../api/places";
-import { CATEGORY_META, DEFAULT_PLACE_FILTER, formatDuration, formatScheduledBadge, formatTagsInput, geoCategoryToPlaceCategory, isSafeHttpUrl, matchesPlaceFilter, parseTagsInput, placeToFormValues, validatePlaceForm, type PlaceFormValues } from "./places";
+import { CATEGORY_META, DEFAULT_PLACE_FILTER, formatDuration, formatScheduledBadge, formatTagsInput, geoCategoryToPlaceCategory, isSafeHttpUrl, matchesPlaceFilter, parseTagsInput, placeToFormValues, rankShortlistPlaces, validatePlaceForm, type PlaceFormValues } from "./places";
 
 const makePlace = (over: Partial<Place> = {}): Place => ({
   id: "p-1", trip_id: "t-1", name: "Kurasu Kyoto", category: "coffee", priority: "must_do", status: "shortlist",
@@ -72,5 +72,24 @@ describe("places helpers", () => {
     const ok = validatePlaceForm(baseForm({ name: `  ${"😀".repeat(200)}  `, lat: "0", lng: "0", url: "  https://example.com/spot  ", estimatedDurationMin: "45", tagsText: "a, A, b" }));
     expect(ok.errors).toEqual({});
     expect(ok.payload).toEqual({ name: "😀".repeat(200), category: "coffee", priority: "idea", status: "shortlist", lat: 0, lng: 0, address: null, neighborhood: null, url: "https://example.com/spot", estimated_duration_min: 45, tags: ["a", "b"], notes: null });
+  });
+
+  it("ranks shortlist places with live distances while preserving order unless sortByDistance is active", () => {
+    const far = makePlace({ id: "p-far", name: "Arashiyama", lat: 35.017, lng: 135.6713 });
+    const atOrigin = makePlace({ id: "p-0", name: "Origin Cafe", lat: 35.005, lng: 135.7649 });
+    const invalid = makePlace({ id: "p-bad", name: "No Coords", lat: Number.NaN, lng: 135.7 });
+    const origin = { lat: 35.005, lng: 135.7649 };
+
+    expect(rankShortlistPlaces([far, atOrigin, invalid], null, true).map((r) => [r.place.id, r.distanceMeters]))
+      .toEqual([["p-far", null], ["p-0", null], ["p-bad", null]]);
+
+    const unsorted = rankShortlistPlaces([far, atOrigin, invalid], origin, false);
+    expect(unsorted.map((r) => r.place.id)).toEqual(["p-far", "p-0", "p-bad"]);
+    expect(unsorted[0]!.distanceMeters).toBeGreaterThan(8000);
+    expect(unsorted[1]!.distanceMeters).toBe(0);
+    expect(unsorted[2]!.distanceMeters).toBeNull();
+
+    const sorted = rankShortlistPlaces([far, atOrigin, invalid], origin, true);
+    expect(sorted.map((r) => r.place.id)).toEqual(["p-0", "p-far", "p-bad"]);
   });
 });
