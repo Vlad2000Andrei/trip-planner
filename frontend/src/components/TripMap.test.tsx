@@ -26,6 +26,8 @@ const markers = () => vi.mocked(maplibregl.Marker).mock.results.map((r) => r.val
 });
 
 const pinButton = (idx: number) => markers()[idx].getElement().querySelector("button") as HTMLButtonElement;
+const activeUserMarkers = () =>
+  markers().filter((m) => m.remove.mock.calls.length === 0 && m.getElement().querySelector('[data-testid="user-location-marker"]'));
 
 const findMapClickHandlers = (map: ReturnType<typeof latestMap>) =>
   map.on.mock.calls.filter(([ev]) => ev === "click").map(([, cb]) => cb as (e: unknown) => void);
@@ -323,5 +325,38 @@ describe("TripMap", () => {
     expect(map.removeLayer).toHaveBeenCalledWith("transport-arcs-layer");
     expect(map.removeSource).toHaveBeenCalledWith("transport-arcs-source");
     vi.unstubAllGlobals();
+  });
+
+  it("renders and removes live userCoords marker, avoids redundant easeTo, and filters activeCategories cleanly", async () => {
+    const user = userEvent.setup();
+    const p1 = makePlace({ id: "p-1", name: "Weekenders Coffee", category: "coffee", lat: 35.006, lng: 135.763 });
+    const p2 = makePlace({ id: "p-2", name: "Nishiki Market", category: "food", lat: 35.005, lng: 135.7649 });
+
+    const { rerender, unmount } = render(<TripMap places={[p1, p2]} userCoords={null} />);
+    const map = latestMap();
+    expect(maplibregl.Marker).toHaveBeenCalledTimes(2);
+    expect(activeUserMarkers()).toHaveLength(0);
+
+    rerender(<TripMap places={[p1, p2]} userCoords={{ lat: 35.0055, lng: 135.764 }} />);
+    expect(activeUserMarkers()).toHaveLength(1);
+    expect(activeUserMarkers()[0]!.setLngLat).toHaveBeenLastCalledWith([135.764, 35.0055]);
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenLastCalledWith({ center: [135.764, 35.0055] });
+
+    // New object identity with identical coords does not re-trigger easeTo.
+    rerender(<TripMap places={[p1, p2]} userCoords={{ lat: 35.0055, lng: 135.764 }} />);
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+
+    // Open popover on p1, then filter it out via activeCategories -> clears popover so re-enabling does not reopen it.
+    await user.click(pinButton(0));
+    expect(screen.getByRole("dialog", { name: "Weekenders Coffee" })).toBeInTheDocument();
+    rerender(<TripMap places={[p1, p2]} userCoords={{ lat: 35.0055, lng: 135.764 }} activeCategories={["food"]} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    rerender(<TripMap places={[p1, p2]} userCoords={{ lat: 35.0055, lng: 135.764 }} activeCategories={[]} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    rerender(<TripMap places={[p1, p2]} userCoords={null} />);
+    expect(activeUserMarkers()).toHaveLength(0);
+    unmount();
   });
 });

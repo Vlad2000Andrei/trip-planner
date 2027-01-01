@@ -24,6 +24,7 @@ import {
   type MapPinItem,
 } from "../utils/mapGeometry";
 import { CATEGORY_META, formatScheduledBadge, isSafeHttpUrl } from "../utils/places";
+import { hasFiniteCoords, type LatLng } from "../utils/geo";
 import { BaseMap } from "./BaseMap";
 import { CopyButton } from "./CopyButton";
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "./mapConfig";
@@ -41,6 +42,8 @@ export interface TripMapProps {
   selectedPlaceId?: string | null;
   hoveredPlaceId?: string | null;
   focusPoint?: { lat: number; lng: number; seq: number } | null;
+  userCoords?: LatLng | null;
+  activeCategories?: readonly PlaceCategory[] | null;
   dropPinMode?: boolean;
   onFilterModeChange?: (mode: MapFilterMode) => void;
   onAddToDay?: (placeId: string) => Promise<void> | void;
@@ -219,7 +222,7 @@ function cleanupGeoJsonLayer(map: maplibregl.Map, sourceId: string, layerIds: re
 export function TripMap({
   places, accommodations = [], transports = [], activeDay = null, dayRoute = null, filterMode,
   tripCenter, tripZoom = DEFAULT_MAP_ZOOM, fitKey = null,
-  selectedPlaceId = null, hoveredPlaceId = null, focusPoint = null, dropPinMode = false,
+  selectedPlaceId = null, hoveredPlaceId = null, focusPoint = null, userCoords = null, activeCategories = null, dropPinMode = false,
   onFilterModeChange, onAddToDay, onSelectPlace, onHoverPlace, onEditPlace, onToggleDropPin, onDropPin,
 }: TripMapProps) {
   const [map, setMap] = useState<maplibregl.Map | null>(null);
@@ -233,6 +236,11 @@ export function TripMap({
   const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
   const stayMarkersRef = useRef<Map<string, { marker: maplibregl.Marker; button: HTMLButtonElement }>>(new Map());
   const hubMarkersRef = useRef<Map<string, { marker: maplibregl.Marker; button: HTMLButtonElement }>>(new Map());
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const userLat = hasFiniteCoords(userCoords) ? userCoords.lat : null;
+  const userLng = hasFiniteCoords(userCoords) ? userCoords.lng : null;
+  const initialUserKeyRef = useRef<string | null>(userLat !== null && userLng !== null ? `${userLat},${userLng}` : null);
+  const prevUserCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
   const prevSelectedRef = useRef<string | null>(null);
 
@@ -246,10 +254,12 @@ export function TripMap({
   onDropPinRef.current = onDropPin;
 
   const effectiveMode: MapFilterMode = activeDay ? (filterMode ?? internalFilterMode) : "all";
-  const visiblePins = useMemo(
-    () => computeMapPinItems(places, activeDay, effectiveMode, tripCenter),
-    [places, activeDay, effectiveMode, tripCenter],
-  );
+  const visiblePins = useMemo(() => {
+    const basePins = computeMapPinItems(places, activeDay, effectiveMode, tripCenter);
+    if (!activeCategories || activeCategories.length === 0) return basePins;
+    const allowed = new Set(activeCategories);
+    return basePins.filter((item) => allowed.has(item.place.category));
+  }, [places, activeDay, effectiveMode, tripCenter, activeCategories]);
   const visibleStays = useMemo(
     () => computeVisibleStays(accommodations, activeDay, effectiveMode),
     [accommodations, activeDay, effectiveMode],
@@ -387,6 +397,34 @@ export function TripMap({
     };
   }, [map, routeGeoJson, transportArcGeoJson]);
 
+  useEffect(() => {
+    if (!map) return;
+    if (userLat === null || userLng === null) {
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
+      prevUserCoordsRef.current = null;
+      initialUserKeyRef.current = null;
+      return;
+    }
+    if (userMarkerRef.current) {
+      userMarkerRef.current.setLngLat([userLng, userLat]);
+    } else {
+      const wrapper = document.createElement("div");
+      const dot = document.createElement("div");
+      dot.dataset.testid = "user-location-marker";
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", "Your current location");
+      dot.className = "h-4 w-4 rounded-full border-2 border-white bg-sky-600 shadow-md ring-4 ring-sky-400/40";
+      wrapper.appendChild(dot);
+      userMarkerRef.current = new maplibregl.Marker({ element: wrapper }).setLngLat([userLng, userLat]).addTo(map);
+    }
+    const prev = prevUserCoordsRef.current;
+    const isInitialMountCoords = prev === null && initialUserKeyRef.current === `${userLat},${userLng}`;
+    const changed = prev ? prev.lat !== userLat || prev.lng !== userLng : !isInitialMountCoords;
+    prevUserCoordsRef.current = { lat: userLat, lng: userLng };
+    if (changed) map.easeTo({ center: [userLng, userLat] });
+  }, [map, userLat, userLng]);
+
   useEffect(() => () => {
     markersRef.current.forEach((entry) => entry.marker.remove());
     markersRef.current.clear();
@@ -394,6 +432,9 @@ export function TripMap({
     stayMarkersRef.current.clear();
     hubMarkersRef.current.forEach((entry) => entry.marker.remove());
     hubMarkersRef.current.clear();
+    userMarkerRef.current?.remove();
+    userMarkerRef.current = null;
+    prevUserCoordsRef.current = null;
     fittedKeyRef.current = null;
     if (map) {
       cleanupGeoJsonLayer(map, ROUTE_SOURCE_ID, ROUTE_LAYER_SPECS.map((s) => s.id));
@@ -407,6 +448,13 @@ export function TripMap({
     setPopoverHubId(null);
     setAddError(null);
   }, [fitKey, effectiveMode, activeDay?.id]);
+
+  useEffect(() => {
+    if (popoverPlaceId && !visiblePins.some((p) => p.place.id === popoverPlaceId)) {
+      setPopoverPlaceId(null);
+      setAddError(null);
+    }
+  }, [popoverPlaceId, visiblePins]);
 
   useEffect(() => {
     for (const [id, entry] of markersRef.current.entries()) {

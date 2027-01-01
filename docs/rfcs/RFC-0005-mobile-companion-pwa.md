@@ -30,7 +30,7 @@ No database or backend API changes required (reuses `/api/v1/trips/:id/*` endpoi
 - Components (`< 768px` inside `TripWorkspace`, stored flat under `frontend/src/components/` matching existing components):
   - `components/MobileNav.tsx`: Fixed 4-tab bottom navigation (`Today`, `Map`, `Shortlists`, `Bookings`) with `>= 44px` touch targets and `pb-[env(safe-area-inset-bottom)]`.
   - `components/MobileTodayView.tsx`: Compact day selector strip defaulting to today's trip date, hotel card (copy + Open in Maps), transport cards, ordered stop timeline with leg connectors & navigation links.
-  - `components/mobile/MobileMapView.tsx`: Full-screen `TripMap` + floating `Near Me` GPS button + category filter pills (`Food`, `Coffee`, `Drinks`, `Things to Do`) + live blue-dot user location marker + graceful error banner.
+  - `components/MobileMapView.tsx`: Full-screen `TripMap` + `Near Me` GPS button + category filter pills (`Food`, `Coffee`, `Drinks`, `Things to Do`) + live blue-dot user location marker + graceful error banner.
   - `components/MobileBookingsView.tsx`: Scannable cards for all Accommodations and Transports with prominent `CopyButton` booking codes and `Open in Maps` buttons.
   - Reuses existing `ShortlistPanel` with an added optional `userCoords` prop enabling live distance badges (`420 m`, `1.4 km`) and `Sort by Distance` toggle.
 - PWA assets (`frontend/public/` + `frontend/index.html`):

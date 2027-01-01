@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import * as maplibregl from "maplibre-gl";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -108,5 +109,62 @@ describe("Mobile companion 4-tab navigation integration", () => {
     expect(within(nav).getByRole("button", { name: "Today" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("tab", { name: /day 2/i })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Weekenders Coffee")).toBeInTheDocument();
+  });
+
+  it("tapping Near Me on Map updates user marker and Shortlists distance order, preserving manual sort toggle across tabs", async () => {
+    const user = userEvent.setup();
+    const farPlace: Place = { ...places[0]!, id: "p-far", name: "Arashiyama Bamboo", category: "activity", lat: 35.017, lng: 135.6713, scheduled_days: [] };
+    const nearPlace: Place = { ...places[0]!, id: "p-near", name: "Kurasu Kyoto", category: "coffee", lat: 35.0052, lng: 135.7648, scheduled_days: [] };
+    const multiPlaces = [farPlace, nearPlace];
+
+    fetchMock.mockImplementation((input) => {
+      const url = urlOf(input);
+      if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
+      if (url === `/api/v1/trips/${trip.id}`) return Promise.resolve(json(trip));
+      if (url === `/api/v1/trips/${trip.id}/places`) return Promise.resolve(json(multiPlaces));
+      if (url === `/api/v1/trips/${trip.id}/days`) return Promise.resolve(json(days));
+      if (url === `/api/v1/trips/${trip.id}/accommodations`) return Promise.resolve(json(stays));
+      if (url === `/api/v1/trips/${trip.id}/transports`) return Promise.resolve(json(transports));
+      return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
+    });
+
+    const getCurrentPosition = vi.fn((onSuccess: PositionCallback) => {
+      onSuccess({ coords: { latitude: 35.005, lng: 135.7649, longitude: 135.7649 } } as unknown as GeolocationPosition);
+    });
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }, geolocation: { getCurrentPosition } });
+
+    render(<MemoryRouter initialEntries={[`/trips/${trip.id}`]}><App /></MemoryRouter>);
+    const nav = await screen.findByRole("navigation", { name: /mobile navigation/i });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+
+    const activeUserMarkers = () =>
+      vi.mocked(maplibregl.Marker).mock.results
+        .map((r) => r.value as { remove: ReturnType<typeof vi.fn>; getElement: () => HTMLElement })
+        .filter((m) => m.remove.mock.calls.length === 0 && m.getElement().querySelector('[data-testid="user-location-marker"]'));
+
+    await user.click(within(nav).getByRole("button", { name: "Map" }));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(activeUserMarkers()).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: /near me/i }));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(activeUserMarkers()).toHaveLength(1);
+
+    await user.click(within(nav).getByRole("button", { name: "Shortlists" }));
+    expect(await screen.findByTestId("distance-badge-p-near")).toHaveTextContent(/\d+ m/);
+    expect(screen.getByTestId("distance-badge-p-far")).toHaveTextContent(/km/);
+    const sortBtn = screen.getByRole("button", { name: /sort by distance/i });
+    expect(sortBtn).toHaveAttribute("aria-pressed", "true");
+    const listOrder = () => screen.getAllByRole("listitem").map((li) => li.dataset.placeId);
+    expect(listOrder()).toEqual(["p-near", "p-far"]);
+
+    await user.click(sortBtn);
+    expect(sortBtn).toHaveAttribute("aria-pressed", "false");
+    expect(listOrder()).toEqual(["p-far", "p-near"]);
+
+    await user.click(within(nav).getByRole("button", { name: "Map" }));
+    await user.click(within(nav).getByRole("button", { name: "Shortlists" }));
+    expect(screen.getByRole("button", { name: /sort by distance/i })).toHaveAttribute("aria-pressed", "false");
+    expect(listOrder()).toEqual(["p-far", "p-near"]);
   });
 });

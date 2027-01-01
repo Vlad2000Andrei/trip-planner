@@ -93,4 +93,35 @@ describe("ShortlistPanel", () => {
     expect(onDelete).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
+
+  it("shows live distance badges (incl. 0 m) and toggles Sort by Distance when userCoords is active", async () => {
+    const user = userEvent.setup();
+    const invalidCoordPlace: Place = { ...samplePlaces[1]!, id: "p-3", name: "Unlocated Spot", lat: Number.NaN, lng: 135.7 };
+    const listPlaces = [samplePlaces[0]!, samplePlaces[1]!, invalidCoordPlace];
+    const origin = { lat: samplePlaces[1]!.lat, lng: samplePlaces[1]!.lng };
+
+    const { rerender } = render(
+      <ShortlistPanel places={listPlaces} userCoords={null} onAddPlace={vi.fn()} onEditPlace={vi.fn()} onDeletePlace={vi.fn().mockResolvedValue(undefined)} />,
+    );
+    expect(screen.queryByRole("button", { name: /sort by distance/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("distance-badge-p-1")).not.toBeInTheDocument();
+
+    rerender(<ShortlistPanel places={listPlaces} userCoords={origin} onAddPlace={vi.fn()} onEditPlace={vi.fn()} onDeletePlace={vi.fn().mockResolvedValue(undefined)} />);
+    const sortBtn = screen.getByRole("button", { name: /sort by distance/i });
+    expect(sortBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("distance-badge-p-2")).toHaveTextContent("0 m");
+    expect(screen.getByTestId("distance-badge-p-1")).toHaveTextContent(/\d+ m/);
+    expect(screen.queryByTestId("distance-badge-p-3")).not.toBeInTheDocument();
+
+    const itemOrder = () => screen.getAllByRole("listitem").map((li) => li.dataset.placeId);
+    expect(itemOrder()).toEqual(["p-1", "p-2", "p-3"]);
+
+    await user.click(sortBtn);
+    expect(sortBtn).toHaveAttribute("aria-pressed", "true");
+    expect(itemOrder()).toEqual(["p-2", "p-1", "p-3"]);
+
+    await user.click(sortBtn);
+    expect(sortBtn).toHaveAttribute("aria-pressed", "false");
+    expect(itemOrder()).toEqual(["p-1", "p-2", "p-3"]);
+  });
 });
