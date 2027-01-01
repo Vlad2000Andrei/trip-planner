@@ -9,6 +9,7 @@ import { getTrip, type TripSummary } from "../api/trips";
 import { AccommodationFormModal } from "../components/AccommodationFormModal";
 import { DayPlannerPanel } from "../components/DayPlannerPanel";
 import { LogisticsPanel } from "../components/LogisticsPanel";
+import { MobileBookingsView } from "../components/MobileBookingsView";
 import { MobileNav, type MobileTab } from "../components/MobileNav";
 import { MobileTodayView } from "../components/MobileTodayView";
 import { OptimizePreviewModal } from "../components/OptimizePreviewModal";
@@ -524,10 +525,16 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
               )}
               {trip && mobileTab === "shortlists" && placesContent}
               {trip && mobileTab === "bookings" && (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
-                  <h3 className="text-sm font-semibold text-slate-900">Bookings</h3>
-                  <p className="mt-1 text-xs text-slate-600">Quick confirmation lookup for stays and transports arrives in #34.</p>
-                </div>
+                <MobileBookingsView
+                  accommodations={accommodations}
+                  transports={transports}
+                  staysLoading={staysLoading}
+                  staysError={staysError}
+                  onRetryStays={() => setStaysReloadToken((n) => n + 1)}
+                  transportsLoading={transportsLoading}
+                  transportsError={transportsError}
+                  onRetryTransports={() => setTransportsReloadToken((n) => n + 1)}
+                />
               )}
             </div>
           )}

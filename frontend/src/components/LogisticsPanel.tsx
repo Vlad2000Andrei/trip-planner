@@ -23,13 +23,13 @@ export const TRANSPORT_MODE_ICONS: Record<TransportMode, typeof Train> = {
 };
 type PendingDelete = { kind: "stay"; item: Accommodation } | { kind: "transport"; item: Transport };
 
-function SectionStatus({ label, loading, error, onRetry }: { label: string; loading?: boolean; error?: string | null; onRetry?: () => void }) {
+export function SectionStatus({ label, loading, error, onRetry, retryClassName = "" }: { label: string; loading?: boolean; error?: string | null; onRetry?: () => void; retryClassName?: string }) {
   if (loading) return <div role="status" aria-label={`Loading ${label}`} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600"><Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" aria-hidden="true" />Loading {label}...</div>;
   if (!error) return null;
   return (
     <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
-      <div className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{error}</span></div>
-      {onRetry && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"><RefreshCw className="h-3 w-3" aria-hidden="true" />Retry</button>}
+      <div className="flex min-w-0 items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="break-words">{error}</span></div>
+      {onRetry && <button type="button" onClick={onRetry} className={`inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 ${retryClassName}`}><RefreshCw className="h-3 w-3" aria-hidden="true" />Retry</button>}
     </div>
   );
 }
