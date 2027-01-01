@@ -27,7 +27,7 @@ export const tripToFormValues = (trip?: TripSummary | null): TripFormValues => (
   defaultZoom: String(trip?.default_zoom ?? 12),
 });
 
-function parseStrictUtcMs(raw: string): number | null {
+export function parseStrictUtcMs(raw: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];

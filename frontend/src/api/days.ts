@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+import type { Accommodation, DayStayingAccommodation } from "./logistics";
 import type { Place } from "./places";
 
 export type TravelMode = "walk" | "bike" | "drive" | "transit";
@@ -15,7 +16,9 @@ export interface DayWithStops {
   id: string; trip_id: string; date: string; day_number: number;
   title: string | null; default_travel_mode: TravelMode; notes: string | null;
   stops: DayStop[];
-  staying_accommodations: unknown[]; check_out_accommodations: unknown[]; transports: unknown[];
+  staying_accommodations: DayStayingAccommodation[];
+  check_out_accommodations: Accommodation[];
+  transports: unknown[];
   created_at: string; updated_at: string;
 }
 

@@ -28,6 +28,7 @@ export interface TripMapProps {
   fitKey?: string | null;
   selectedPlaceId?: string | null;
   hoveredPlaceId?: string | null;
+  focusPoint?: { lat: number; lng: number; seq: number } | null;
   dropPinMode?: boolean;
   onFilterModeChange?: (mode: MapFilterMode) => void;
   onAddToDay?: (placeId: string) => Promise<void> | void;
@@ -126,7 +127,7 @@ function buildPinElement(item: MapPinItem): {
 export function TripMap({
   places, activeDay = null, dayRoute = null, filterMode,
   tripCenter, tripZoom = DEFAULT_MAP_ZOOM, fitKey = null,
-  selectedPlaceId = null, hoveredPlaceId = null, dropPinMode = false,
+  selectedPlaceId = null, hoveredPlaceId = null, focusPoint = null, dropPinMode = false,
   onFilterModeChange, onAddToDay, onSelectPlace, onHoverPlace, onEditPlace, onToggleDropPin, onDropPin,
 }: TripMapProps) {
   const [map, setMap] = useState<maplibregl.Map | null>(null);
@@ -289,6 +290,13 @@ export function TripMap({
     }
     prevSelectedRef.current = selectedPlaceId ?? null;
   }, [map, visiblePins, selectedPlaceId, hoveredPlaceId]);
+
+  useEffect(() => {
+    if (!map || !focusPoint) return;
+    if (Number.isFinite(focusPoint.lat) && Number.isFinite(focusPoint.lng)) {
+      map.easeTo({ center: [focusPoint.lng, focusPoint.lat] });
+    }
+  }, [map, focusPoint]);
 
   useEffect(() => {
     if (!map || !fitKey || visiblePins.length === 0 || fittedKeyRef.current === fitKey) return;

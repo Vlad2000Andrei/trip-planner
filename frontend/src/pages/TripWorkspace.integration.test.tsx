@@ -42,6 +42,7 @@ describe("TripWorkspace route integration", () => {
       if (url === `/api/v1/trips/${kyotoTrip.id}`) return Promise.resolve(json(kyotoTrip));
       if (url === `/api/v1/trips/${kyotoTrip.id}/places`) return Promise.resolve(json([kyotoPlace]));
       if (url === `/api/v1/trips/${kyotoTrip.id}/days`) return Promise.resolve(json([]));
+      if (url === `/api/v1/trips/${kyotoTrip.id}/accommodations`) return Promise.resolve(json([]));
       return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
     });
 
@@ -57,7 +58,7 @@ describe("TripWorkspace route integration", () => {
     await user.click(screen.getByRole("tab", { name: "Day Planner" }));
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/no trip dates set yet/i);
     await user.click(screen.getByRole("tab", { name: "Logistics" }));
-    expect(screen.getByRole("tabpanel")).toHaveTextContent(/milestone 4/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/no stays added yet/i);
 
     await user.click(screen.getByRole("link", { name: /back to trips/i }));
     expect(await screen.findByRole("heading", { name: /your trips/i })).toBeInTheDocument();
