@@ -18,7 +18,7 @@ export interface LogisticsPanelProps {
   onAddStay: () => void; onEditStay: (stay: Accommodation) => void; onDeleteStay: (stay: Accommodation) => Promise<void>; onFocusStay?: (stay: Accommodation) => void;
   onAddTransport: () => void; onEditTransport: (t: Transport) => void; onDeleteTransport: (t: Transport) => Promise<void>; onFocusTransport?: (t: Transport) => void;
 }
-const MODE_ICONS: Record<TransportMode, typeof Train> = {
+export const TRANSPORT_MODE_ICONS: Record<TransportMode, typeof Train> = {
   flight: Plane, train: Train, bus: Bus, ferry: Ship, car: Car, taxi: CarTaxiFront, other: Route,
 };
 type PendingDelete = { kind: "stay"; item: Accommodation } | { kind: "transport"; item: Transport };
@@ -132,7 +132,7 @@ export function LogisticsPanel(props: LogisticsPanelProps) {
         {!transportsLoading && !transportsError && sortedTransports.length > 0 && (
           <ul className="space-y-2.5">
             {sortedTransports.map((t) => {
-              const Icon = MODE_ICONS[t.mode] ?? Route;
+              const Icon = TRANSPORT_MODE_ICONS[t.mode] ?? Route;
               const [geocoded, carrierRef, route] = [hasAnyTransportCoords(t), formatTransportCarrierRef(t), formatTransportRoute(t)];
               return (
                 <li key={t.id} className="rounded-xl border border-slate-200 bg-white p-3">

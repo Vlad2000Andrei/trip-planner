@@ -138,4 +138,23 @@ describe("OptimizePreviewModal", () => {
     await user.click(screen.getByRole("button", { name: /refresh preview/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
+
+  it("forwards include_hotel_anchors=true on preview and apply for 3-stop anchored days", async () => {
+    const user = userEvent.setup();
+    const threeStops = stops.slice(0, 3);
+    const anchoredResp: OptimizeDayResponse = {
+      ...previewResp, current_stop_ids: ["s-1", "s-2", "s-3"], optimized_stop_ids: ["s-1", "s-3", "s-2"],
+      stops: [threeStops[0], { ...threeStops[2], position: 1 }, { ...threeStops[1], position: 2 }],
+    };
+    fetchMock.mockResolvedValueOnce(json(anchoredResp)).mockResolvedValueOnce(json({ ...anchoredResp, applied: true }));
+
+    render(<OptimizePreviewModal dayId="d-1" dayNumber={1} stops={threeStops} includeHotelAnchors onApplied={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText(/anchored to staying accommodation/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/days/d-1/optimize?apply=false&include_hotel_anchors=true", expect.objectContaining({ method: "POST" }));
+
+    await user.click(screen.getByRole("button", { name: /apply order/i }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/days/d-1/optimize?apply=true&include_hotel_anchors=true", expect.objectContaining({ method: "POST" })),
+    );
+  });
 });

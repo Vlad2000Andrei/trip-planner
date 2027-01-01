@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import * as maplibregl from "maplibre-gl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DayRouteResponse, DayWithStops } from "../api/days";
+import type { Accommodation, Transport } from "../api/logistics";
 import type { Place } from "../api/places";
 import { TripMap } from "./TripMap";
 
@@ -266,5 +267,61 @@ describe("TripMap", () => {
 
     await user.click(within(popover).getByRole("button", { name: /add to day/i }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders stay pins with popover, transport hub pins, curved arcs, and 1-stop anchored routes with clean unmount", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const ts = "2026-05-01T00:00:00Z";
+    const p1 = makePlace({ id: "p-1", name: "Nishiki Market", lat: 35.005, lng: 135.7649 });
+    const stay: Accommodation = {
+      id: "acc-1", trip_id: "t-1", name: "Hotel Kanra Kyoto", address: "190 Kitamachi", lat: 34.991, lng: 135.759,
+      check_in_date: "2099-10-12", check_in_time: "15:00", check_out_date: "2099-10-14", check_out_time: "11:00",
+      booking_ref: "KANRA-42", url: "https://kanra.example.com", notes: null, created_at: ts, updated_at: ts,
+    };
+    const tr1: Transport = {
+      id: "tr-1", trip_id: "t-1", mode: "train", title: "Shinkansen Nozomi", carrier: "JR", reference_number: "23", booking_ref: "PNR-77",
+      departure_location: "Tokyo Station", departure_lat: 35.6812, departure_lng: 139.7671,
+      arrival_location: "Kyoto Station", arrival_lat: 34.9858, arrival_lng: 135.7588,
+      departure_date: "2099-10-12", departure_time: "08:30", arrival_date: "2099-10-12", arrival_time: "10:45", notes: null, created_at: ts, updated_at: ts,
+    };
+    const day1: DayWithStops = {
+      id: "d-1", trip_id: "t-1", date: "2099-10-12", day_number: 1, title: null, default_travel_mode: "walk", notes: null,
+      stops: [{ id: "s-1", day_id: "d-1", place_id: "p-1", position: 0, start_time: null, duration_min: null, travel_mode_to_next: null, notes: null, place: p1, created_at: ts, updated_at: ts }],
+      staying_accommodations: [{ ...stay, is_check_in: true }], check_out_accommodations: [],
+      transports: [{ ...tr1, day_role: "same_day" }], created_at: ts, updated_at: ts,
+    };
+    const anchoredRoute: DayRouteResponse = {
+      day_id: "d-1", date: "2099-10-12", default_travel_mode: "walk", total_distance_meters: 1900, total_duration_seconds: 1320,
+      legs: [{ kind: "hotel_start", from_stop_id: "acc-1", to_stop_id: "s-1", mode: "walk", provider: "valhalla", is_estimate: false, distance_meters: 950, duration_seconds: 660, geometry_geojson: { type: "LineString", coordinates: [[135.759, 34.991], [135.7649, 35.005]] }, external_maps_url: "https://maps.google.com" }],
+    };
+
+    const { unmount } = render(
+      <TripMap places={[p1]} accommodations={[stay]} transports={[tr1]} activeDay={day1} dayRoute={anchoredRoute} filterMode="day" />,
+    );
+    const map = latestMap();
+    const stayBtn = markers().map((m) => m.getElement().querySelector("button")!).find((b) => b.dataset.pinType === "stay")!;
+    const hubBtns = markers().map((m) => m.getElement().querySelector("button")!).filter((b) => b.dataset.pinType === "transport-hub");
+    expect(stayBtn.dataset.stayId).toBe("acc-1");
+    expect(hubBtns).toHaveLength(2);
+    expect(map.addSource).toHaveBeenCalledWith("transport-arcs-source", expect.objectContaining({ type: "geojson" }));
+    expect(map.addSource).toHaveBeenCalledWith("day-route-source", expect.objectContaining({ type: "geojson" }));
+    expect(map.addLayer).toHaveBeenCalledWith(expect.objectContaining({ id: "transport-arcs-layer", source: "transport-arcs-source" }));
+
+    await user.click(stayBtn);
+    const stayDialog = screen.getByRole("dialog", { name: "Hotel Kanra Kyoto" });
+    await user.click(within(stayDialog).getByRole("button", { name: /copy booking reference/i }));
+    expect(writeText).toHaveBeenCalledWith("KANRA-42");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(hubBtns[0]!);
+    expect(screen.getByRole("dialog", { name: /tokyo station/i })).toBeInTheDocument();
+
+    unmount();
+    expect(map.removeLayer).toHaveBeenCalledWith("transport-arcs-layer");
+    expect(map.removeSource).toHaveBeenCalledWith("transport-arcs-source");
+    vi.unstubAllGlobals();
   });
 });

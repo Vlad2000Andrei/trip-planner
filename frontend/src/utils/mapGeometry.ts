@@ -1,18 +1,23 @@
 import type * as maplibregl from "maplibre-gl";
-import type { DayRouteLeg, DayStop, DayWithStops, TravelMode } from "../api/days";
+import type { DayRouteLeg, DayStop, DayWithStops, RouteLegKind, TravelMode } from "../api/days";
+import type { Accommodation, Transport } from "../api/logistics";
 import type { Place, PlaceCategory } from "../api/places";
 import { hasFiniteCoords, haversineMeters, type LatLng } from "./geo";
+import { hasStayCoords } from "./logistics";
 import { CATEGORY_META } from "./places";
 
 export type PlaceBounds = [[number, number], [number, number]];
 export type MapFilterMode = "all" | "day" | "day-nearby";
 export const DEFAULT_NEARBY_RADIUS_METERS = 5000;
 export const ROUTE_SOURCE_ID = "day-route-source";
+export const TRANSPORT_ARC_SOURCE_ID = "transport-arcs-source";
+export const TRANSPORT_ARC_LAYER_ID = "transport-arcs-layer";
 
 export interface BoundsResult { bounds: PlaceBounds; isSinglePoint: boolean; }
 export interface CategoryPinStyle { category: PlaceCategory; label: string; color: string; svgPath: string; }
 
 export interface RouteFeatureProperties {
+  kind: RouteLegKind;
   from_stop_id: string;
   to_stop_id: string;
   mode: TravelMode;
@@ -63,6 +68,12 @@ export const ROUTE_LAYER_SPECS: readonly maplibregl.LineLayerSpecification[] = [
   routeLayer("day-route-estimate", ["all", ["!=", ["get", "mode"], "transit"], ["==", ["get", "is_estimate"], true]], "#d97706", 3.5, 0.85, [2, 2]),
 ];
 
+export const TRANSPORT_ARC_LAYER_SPEC: maplibregl.LineLayerSpecification = {
+  id: TRANSPORT_ARC_LAYER_ID, type: "line", source: TRANSPORT_ARC_SOURCE_ID,
+  layout: { "line-join": "round", "line-cap": "round" },
+  paint: { "line-color": "#0284c7", "line-width": 2.5, "line-opacity": 0.75, "line-dasharray": [2, 2] },
+};
+
 const PIN_SVG_PATHS: Record<PlaceCategory, string> = {
   food: "M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7",
   coffee: "M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1M6 2v2",
@@ -96,6 +107,16 @@ export function roundCoord(value: number): number {
   return rounded === 0 ? 0 : rounded;
 }
 
+export const getLegKind = (leg: Pick<DayRouteLeg, "kind">): RouteLegKind => leg.kind ?? "stop";
+
+export function splitDayRouteLegs(legs: readonly DayRouteLeg[]) {
+  return {
+    hotelStartLeg: legs.find((l) => getLegKind(l) === "hotel_start") ?? null,
+    stopLegs: legs.filter((l) => getLegKind(l) === "stop"),
+    hotelEndLeg: legs.find((l) => getLegKind(l) === "hotel_end") ?? null,
+  };
+}
+
 /** Builds a GeoJSON LineString FeatureCollection annotated with leg travel mode and estimate flags. */
 export function buildRouteFeatureCollection(legs: readonly DayRouteLeg[]): RouteFeatureCollection {
   const features: RouteFeature[] = [];
@@ -109,6 +130,7 @@ export function buildRouteFeatureCollection(legs: readonly DayRouteLeg[]): Route
       type: "Feature",
       geometry: { type: "LineString", coordinates },
       properties: {
+        kind: getLegKind(leg),
         from_stop_id: leg.from_stop_id,
         to_stop_id: leg.to_stop_id,
         mode: leg.mode,
@@ -118,6 +140,93 @@ export function buildRouteFeatureCollection(legs: readonly DayRouteLeg[]): Route
         duration_seconds: leg.duration_seconds,
       },
     });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+/** Builds a curved GeoJSON LineString arc between [lng, lat] endpoints, guarding invalid/zero-distance inputs. */
+export function buildArcLineString(
+  from: readonly [number, number],
+  to: readonly [number, number],
+  segments = 24,
+  properties: Record<string, unknown> = {},
+): GeoJSON.Feature<GeoJSON.LineString> | null {
+  if (![from[0], from[1], to[0], to[1]].every(Number.isFinite)) return null;
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-9) return null;
+
+  const safeSegments = Math.max(2, Math.floor(Number.isFinite(segments) ? segments : 24));
+  const sign = dx > 0 ? 1 : dx < 0 ? -1 : dy > 0 ? -1 : 1;
+  const [nx, ny, bow] = [(-dy / dist) * sign, (dx / dist) * sign, Math.min(dist * 0.18, 12)];
+  const coordinates: [number, number][] = [[from[0], from[1]]];
+  for (let i = 1; i < safeSegments; i += 1) {
+    const t = i / safeSegments;
+    const offset = Math.sin(Math.PI * t) * bow;
+    coordinates.push([
+      from[0] + dx * t + nx * offset,
+      Math.max(-85, Math.min(85, from[1] + dy * t + ny * offset)),
+    ]);
+  }
+  coordinates.push([to[0], to[1]]);
+  return { type: "Feature", geometry: { type: "LineString", coordinates }, properties };
+}
+
+export interface StayPinItem { accommodation: Accommodation; isActiveDay: boolean; isCheckIn: boolean; isCheckOut: boolean; }
+export interface TransportHubPin { id: string; transport: Transport; role: "origin" | "destination"; label: string; lat: number; lng: number; }
+
+export function computeVisibleStays(
+  accommodations: readonly Accommodation[],
+  activeDay: DayWithStops | null,
+  mode: MapFilterMode,
+): StayPinItem[] {
+  if (mode === "all" || !activeDay) {
+    return accommodations.filter(hasStayCoords).map((accommodation) => ({ accommodation, isActiveDay: false, isCheckIn: false, isCheckOut: false }));
+  }
+  const byId = new Map<string, StayPinItem>();
+  for (const s of activeDay.staying_accommodations) {
+    if (!hasStayCoords(s)) continue;
+    const { is_check_in, ...accommodation } = s;
+    byId.set(s.id, { accommodation, isActiveDay: true, isCheckIn: is_check_in, isCheckOut: false });
+  }
+  for (const s of activeDay.check_out_accommodations) {
+    if (!hasStayCoords(s)) continue;
+    const existing = byId.get(s.id);
+    byId.set(s.id, existing ? { ...existing, isCheckOut: true } : { accommodation: s, isActiveDay: true, isCheckIn: false, isCheckOut: true });
+  }
+  return Array.from(byId.values());
+}
+
+export const computeVisibleTransports = (
+  transports: readonly Transport[],
+  activeDay: DayWithStops | null,
+  mode: MapFilterMode,
+): Transport[] => (mode === "all" || !activeDay ? [...transports] : [...activeDay.transports]);
+
+const isFinitePair = (lat: number | null, lng: number | null): lat is number =>
+  lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+
+export function computeTransportHubPins(transports: readonly Transport[]): TransportHubPin[] {
+  const pins: TransportHubPin[] = [];
+  for (const t of transports) {
+    if (isFinitePair(t.departure_lat, t.departure_lng)) {
+      pins.push({ id: `${t.id}:dep`, transport: t, role: "origin", label: t.departure_location ?? `${t.title} (Origin)`, lat: t.departure_lat, lng: t.departure_lng! });
+    }
+    if (isFinitePair(t.arrival_lat, t.arrival_lng)) {
+      pins.push({ id: `${t.id}:arr`, transport: t, role: "destination", label: t.arrival_location ?? `${t.title} (Destination)`, lat: t.arrival_lat, lng: t.arrival_lng! });
+    }
+  }
+  return pins;
+}
+
+export function buildTransportArcFeatureCollection(transports: readonly Transport[]): GeoJSON.FeatureCollection<GeoJSON.LineString> {
+  const features: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+  for (const t of transports) {
+    if (!isFinitePair(t.departure_lat, t.departure_lng) || !isFinitePair(t.arrival_lat, t.arrival_lng)) continue;
+    const arc = buildArcLineString([t.departure_lng!, t.departure_lat], [t.arrival_lng!, t.arrival_lat], 24, {
+      transport_id: t.id, mode: t.mode, title: t.title,
+    });
+    if (arc) features.push(arc);
   }
   return { type: "FeatureCollection", features };
 }

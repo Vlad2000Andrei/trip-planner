@@ -10,6 +10,7 @@ export interface OptimizePreviewModalProps {
   dayNumber: number;
   dayLabel?: string;
   stops: DayStop[];
+  includeHotelAnchors?: boolean;
   onApplied: (response: OptimizeDayResponse) => Promise<void> | void;
   onClose: () => void;
 }
@@ -21,7 +22,7 @@ const DELTA_STYLES = {
   mixed: "border-amber-200 bg-amber-50 text-amber-800",
 } as const;
 
-export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onApplied, onClose }: OptimizePreviewModalProps) {
+export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, includeHotelAnchors = false, onApplied, onClose }: OptimizePreviewModalProps) {
   const [preview, setPreview] = useState<OptimizeDayResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -44,7 +45,7 @@ export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onAppl
     setLoading(true);
     setPreviewError(null);
     setApplyError(null);
-    optimizeDayOrder(dayId, { apply: false }, controller.signal)
+    optimizeDayOrder(dayId, { apply: false, ...(includeHotelAnchors ? { include_hotel_anchors: true } : {}) }, controller.signal)
       .then((res) => {
         if (!controller.signal.aborted && mountedRef.current) {
           setPreview(res);
@@ -59,7 +60,7 @@ export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onAppl
         }
       });
     return () => controller.abort();
-  }, [dayId, previewToken]);
+  }, [dayId, includeHotelAnchors, previewToken]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -77,7 +78,7 @@ export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onAppl
     setApplying(true);
     setApplyError(null);
     try {
-      const applied = await optimizeDayOrder(dayId, { apply: true }, controller.signal);
+      const applied = await optimizeDayOrder(dayId, { apply: true, ...(includeHotelAnchors ? { include_hotel_anchors: true } : {}) }, controller.signal);
       if (controller.signal.aborted || !mountedRef.current) return;
       await onApplied(applied);
       if (mountedRef.current) onClose();
@@ -104,6 +105,11 @@ export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onAppl
               Optimize Day Order &middot; Day {dayNumber}
             </h3>
             {dayLabel && <p className="mt-0.5 text-xs text-slate-500">{dayLabel}</p>}
+            {includeHotelAnchors && (
+              <p className="mt-1 inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                Anchored to staying accommodation (round trip)
+              </p>
+            )}
           </div>
           <button type="button" aria-label="Close modal" disabled={applying} onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50">
             <X className="h-4 w-4" aria-hidden="true" />
@@ -156,7 +162,7 @@ export function OptimizePreviewModal({ dayId, dayNumber, dayLabel, stops, onAppl
                 <div role="status" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
                   <span>
-                    {stops.length < 4 && preview.current_distance_meters === 0
+                    {!includeHotelAnchors && stops.length < 4 && preview.current_distance_meters === 0
                       ? "Current order is already optimal (unanchored optimization keeps routes under 4 stops unchanged)."
                       : "Your stops are already in the optimal order — no changes needed."}
                   </span>
