@@ -10,7 +10,9 @@ use crate::models::day::{
     ReorderStopsRequest, TravelMode, UpdateDayRequest, UpdateDayStopRequest,
 };
 use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
+use crate::models::route::{DayRouteLeg, DayRouteResponse, RoutePoint};
 use crate::services::now_iso_utc;
+use crate::services::router::{external_maps_url, RouterProvider};
 
 const STOP_COLS: &str = "ds.id AS stop_id, ds.day_id, ds.place_id, ds.position, \
     ds.start_time, ds.duration_min, ds.travel_mode_to_next, ds.notes AS stop_notes, \
@@ -317,6 +319,51 @@ pub async fn reorder_stops(
     Ok(updated)
 }
 
+pub async fn get_day_route(
+    pool: &SqlitePool,
+    router: &dyn RouterProvider,
+    day_id: &str,
+    include_hotel_anchors: bool,
+) -> Result<DayRouteResponse, AppError> {
+    let _ = include_hotel_anchors;
+    let day = {
+        let mut conn = pool.acquire().await?;
+        fetch_day(&mut conn, day_id).await?
+    };
+    let mut legs = Vec::new();
+    let (mut total_distance_meters, mut total_duration_seconds) = (0_i64, 0_i64);
+    for pair in day.stops.windows(2) {
+        let (from_stop, to_stop) = (&pair[0], &pair[1]);
+        let mode = from_stop
+            .travel_mode_to_next
+            .unwrap_or(day.default_travel_mode);
+        let from = RoutePoint::new(from_stop.place.lat, from_stop.place.lng)?;
+        let to = RoutePoint::new(to_stop.place.lat, to_stop.place.lng)?;
+        let routed = router.route_leg(from, to, mode).await?;
+        total_distance_meters += routed.distance_m;
+        total_duration_seconds += routed.duration_s;
+        legs.push(DayRouteLeg {
+            from_stop_id: from_stop.id.clone(),
+            to_stop_id: to_stop.id.clone(),
+            mode,
+            provider: routed.provider,
+            is_estimate: routed.is_estimate,
+            distance_meters: routed.distance_m,
+            duration_seconds: routed.duration_s,
+            geometry_geojson: routed.geometry,
+            external_maps_url: external_maps_url(from, to, mode),
+        });
+    }
+    Ok(DayRouteResponse {
+        day_id: day.id,
+        date: day.date,
+        default_travel_mode: day.default_travel_mode,
+        total_distance_meters,
+        total_duration_seconds,
+        legs,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,6 +580,96 @@ mod tests {
             vec![(s3.id, 0), (s2.id, 1)]
         );
         assert!(place_service::get_place(p, &p1).await.is_ok());
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn component_get_day_route_handles_empty_single_and_mode_overrides() {
+        use crate::models::route::{GeoJsonLineString, RoutePoint, RoutedLeg};
+        use crate::services::router::RouterProvider;
+
+        struct EchoRouter;
+        #[async_trait::async_trait]
+        impl RouterProvider for EchoRouter {
+            fn provider_name(&self) -> &'static str {
+                "echo"
+            }
+            async fn route_leg(
+                &self,
+                f: RoutePoint,
+                t: RoutePoint,
+                m: TravelMode,
+            ) -> Result<RoutedLeg, AppError> {
+                Ok(RoutedLeg {
+                    provider: format!("echo-{}", m.as_str()),
+                    distance_m: 1000,
+                    duration_s: 300,
+                    geometry: GeoJsonLineString::new(vec![[f.lng, f.lat], [t.lng, t.lat]]),
+                    is_estimate: false,
+                })
+            }
+        }
+
+        let db = TestDb::new().await;
+        let p = db.pool();
+        assert!(nf(get_day_route(p, &EchoRouter, "no", false).await));
+
+        let (tid, days) = setup_trip(p, "Kyoto", Some(("2026-10-12", "2026-10-12"))).await;
+        let empty = get_day_route(p, &EchoRouter, &days[0], false)
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                empty.total_distance_meters,
+                empty.total_duration_seconds,
+                empty.legs.len()
+            ),
+            (0, 0, 0)
+        );
+
+        let (p1, p2, p3) = (
+            mk_place(p, &tid, "P1").await,
+            mk_place(p, &tid, "P2").await,
+            mk_place(p, &tid, "P3").await,
+        );
+        let s1 = add_stop(p, &days[0], s_req(&p1, None)).await.unwrap();
+        assert!(get_day_route(p, &EchoRouter, &days[0], true)
+            .await
+            .unwrap()
+            .legs
+            .is_empty());
+
+        let mut r2 = s_req(&p2, None);
+        r2.travel_mode_to_next = Some(TravelMode::Bike);
+        let s2 = add_stop(p, &days[0], r2).await.unwrap();
+        let s3 = add_stop(p, &days[0], s_req(&p3, None)).await.unwrap();
+        patch_day(p, &days[0], r#"{"default_travel_mode":"drive"}"#)
+            .await
+            .unwrap();
+
+        let rt = get_day_route(p, &EchoRouter, &days[0], false)
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                rt.default_travel_mode,
+                rt.total_distance_meters,
+                rt.total_duration_seconds
+            ),
+            (TravelMode::Drive, 2000, 600)
+        );
+        let summary: Vec<_> = rt
+            .legs
+            .iter()
+            .map(|l| (&*l.from_stop_id, &*l.to_stop_id, l.mode, &*l.provider))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (&*s1.id, &*s2.id, TravelMode::Drive, "echo-drive"),
+                (&*s2.id, &*s3.id, TravelMode::Bike, "echo-bike")
+            ]
+        );
         db.close().await;
     }
 }

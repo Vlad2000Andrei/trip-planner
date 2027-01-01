@@ -214,7 +214,7 @@ All primary keys use `TEXT` UUID strings (generated server-side). Timestamps (`c
 ### 7. `route_cache`
 | Column | Type & Constraints | Notes |
 | --- | --- | --- |
-| `cache_key` | `TEXT PRIMARY KEY` | Rounded `from_lat,from_lng->to_lat,to_lng:mode` (5 decimals ≈ 1 m) |
+| `cache_key` | `TEXT PRIMARY KEY` | Rounded `v1\|{from_lat},{from_lng}->{to_lat},{to_lng}\|{mode}` (5 decimals ≈ 1 m) |
 | `provider` | `TEXT NOT NULL` | `valhalla`, `osrm`, or `estimate` |
 | `distance_meters` | `INTEGER NOT NULL` | Leg distance |
 | `duration_seconds` | `INTEGER NOT NULL` | Leg travel duration |
