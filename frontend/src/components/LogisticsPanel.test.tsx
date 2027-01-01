@@ -76,7 +76,7 @@ describe("LogisticsPanel", () => {
     const onDeleteStay = vi.fn().mockRejectedValueOnce(new Error("Delete failed")).mockResolvedValueOnce(undefined);
     const onDeleteTransport = vi.fn().mockResolvedValue(undefined);
     const onRetryTransports = vi.fn();
-    render(<LogisticsPanel {...baseProps} accommodations={[stays[1]]} transports={[transports[1]]} onDeleteStay={onDeleteStay} onDeleteTransport={onDeleteTransport} />);
+    const { rerender } = render(<LogisticsPanel {...baseProps} accommodations={[stays[1]]} transports={[transports[1]]} onDeleteStay={onDeleteStay} onDeleteTransport={onDeleteTransport} />);
 
     await user.click(screen.getByRole("button", { name: /delete hotel kanra kyoto/i }));
     const stayDialog = screen.getByRole("alertdialog");
@@ -89,8 +89,9 @@ describe("LogisticsPanel", () => {
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /delete transport/i }));
     expect(onDeleteTransport).toHaveBeenCalledWith(transports[1]);
 
-    render(<LogisticsPanel {...baseProps} transportsError="Transports unavailable" onRetryTransports={onRetryTransports} />);
+    rerender(<LogisticsPanel {...baseProps} transportsError="Transports unavailable" onRetryTransports={onRetryTransports} />);
     expect(screen.queryByText(/no transports added yet/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /add transport/i })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: /retry/i }));
     expect(onRetryTransports).toHaveBeenCalledTimes(1);
   });

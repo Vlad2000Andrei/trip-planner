@@ -6,11 +6,9 @@ import { TransportFormModal } from "./TransportFormModal";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const existingTransport: Transport = {
-  id: "tr-1", trip_id: "trip-1", mode: "train", title: "Tokyo → Kyoto Shinkansen", carrier: "JR Central",
-  reference_number: "Nozomi 23", booking_ref: "PNR-77", departure_location: "Tokyo Station",
-  departure_lat: 35.6812, departure_lng: 139.7671, arrival_location: "Kyoto Station",
-  arrival_lat: 34.9858, arrival_lng: 135.7588, departure_date: "2099-10-12", departure_time: "09:00",
-  arrival_date: "2099-10-12", arrival_time: "11:15", notes: "Car 7", created_at: "t", updated_at: "t",
+  id: "tr-1", trip_id: "trip-1", mode: "train", title: "Tokyo → Kyoto Shinkansen", carrier: "JR Central", reference_number: "Nozomi 23", booking_ref: "PNR-77",
+  departure_location: "Tokyo Station", departure_lat: 35.6812, departure_lng: 139.7671, arrival_location: "Kyoto Station", arrival_lat: 34.9858, arrival_lng: 135.7588,
+  departure_date: "2099-10-12", departure_time: "09:00", arrival_date: "2099-10-12", arrival_time: "11:15", notes: "Car 7", created_at: "t", updated_at: "t",
 };
 
 describe("TransportFormModal", () => {
@@ -38,26 +36,20 @@ describe("TransportFormModal", () => {
     fireEvent.change(screen.getByLabelText(/arrival date/i), { target: { value: "2099-10-13" } });
     await user.click(screen.getByRole("button", { name: /^add transport$/i }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
-      mode: "ferry", title: "Seto Ferry", departure_lat: null, departure_lng: null, arrival_lat: null, arrival_lng: null,
-    });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ mode: "ferry", title: "Seto Ferry", departure_lat: null, departure_lng: null, arrival_lat: null, arrival_lng: null });
   });
 
   it("runs independent trip-biased 300ms debounced Photon searches for origin and destination hubs", async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
       if (init?.signal) signals.push(init.signal);
-      if (url.includes("Tokyo")) {
-        return Promise.resolve(json([{ name: "Tokyo Station", address: "Chiyoda", neighborhood: null, lat: 35.6812, lng: 139.7671, osm_type: "node", osm_id: 1, category_hint: "other" }]));
-      }
-      return Promise.resolve(json([{ name: "Kyoto Station", address: "Shimogyo", neighborhood: null, lat: 34.9858, lng: 135.7588, osm_type: "node", osm_id: 2, category_hint: "other" }]));
+      const isTokyo = String(input).includes("Tokyo");
+      return Promise.resolve(json([{ name: isTokyo ? "Tokyo Station" : "Kyoto Station", address: "Japan", neighborhood: null, lat: isTokyo ? 35.6812 : 34.9858, lng: isTokyo ? 139.7671 : 135.7588, osm_type: "node", osm_id: isTokyo ? 1 : 2, category_hint: "other" }]));
     });
     render(<TransportFormModal tripId="trip-1" tripCenter={{ lat: 35.0116, lng: 135.7681 }} onClose={vi.fn()} onSaved={vi.fn()} />);
 
-    const originSearch = screen.getByLabelText(/origin hub search/i);
-    const destSearch = screen.getByLabelText(/destination hub search/i);
+    const [originSearch, destSearch] = [screen.getByLabelText(/origin hub search/i), screen.getByLabelText(/destination hub search/i)];
     fireEvent.change(originSearch, { target: { value: "Tok" } });
     await act(async () => { vi.advanceTimersByTime(150); });
     fireEvent.change(originSearch, { target: { value: "Tokyo" } });
@@ -93,9 +85,7 @@ describe("TransportFormModal", () => {
     await user.click(screen.getByRole("button", { name: /save changes/i }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
-      departure_lat: null, departure_lng: null, arrival_lat: 34.9858, arrival_lng: 135.7588, booking_ref: null,
-    });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ departure_lat: null, departure_lng: null, arrival_lat: 34.9858, arrival_lng: 135.7588, booking_ref: null });
 
     await act(async () => { resolvePatch(json({ error: { code: "INTERNAL", message: "Save failed" } }, 500)); });
     expect(await screen.findByRole("alert")).toHaveTextContent("Save failed");

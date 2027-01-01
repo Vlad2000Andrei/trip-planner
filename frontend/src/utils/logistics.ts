@@ -1,12 +1,4 @@
-import type {
-  Accommodation,
-  CreateAccommodationRequest,
-  CreateTransportRequest,
-  Transport,
-  TransportMode,
-  UpdateAccommodationRequest,
-  UpdateTransportRequest,
-} from "../api/logistics";
+import type { Accommodation, CreateAccommodationRequest, CreateTransportRequest, Transport, TransportMode, UpdateAccommodationRequest, UpdateTransportRequest } from "../api/logistics";
 import { isSafeHttpUrl } from "./places";
 import { parseStrictUtcMs } from "./tripForm";
 import { formatCount, formatTripDateRange } from "./trips";
@@ -142,17 +134,12 @@ const MODE_META_MAP = Object.fromEntries(TRANSPORT_MODES.map((m) => [m.value, m]
 export const getTransportModeMeta = (mode: TransportMode) => MODE_META_MAP[mode] ?? MODE_META_MAP.other;
 
 export const sortTransportsChronologically = (transports: readonly Transport[]): Transport[] =>
-  [...transports].sort((a, b) =>
-    a.departure_date.localeCompare(b.departure_date) ||
-    (a.departure_time ?? "").localeCompare(b.departure_time ?? "") ||
-    a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  [...transports].sort((a, b) => a.departure_date.localeCompare(b.departure_date) || (a.departure_time ?? "").localeCompare(b.departure_time ?? "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 
-export const formatTransportCarrierRef = (t: Pick<Transport, "carrier" | "reference_number">): string | null =>
-  [t.carrier, t.reference_number].filter(Boolean).join(" · ") || null;
+export const formatTransportCarrierRef = (t: Pick<Transport, "carrier" | "reference_number">) => [t.carrier, t.reference_number].filter(Boolean).join(" · ") || null;
 
-export const formatTransportRoute = (t: Pick<Transport, "departure_location" | "arrival_location">): string | null =>
-  t.departure_location && t.arrival_location ? `${t.departure_location} → ${t.arrival_location}`
-    : t.departure_location ? `From ${t.departure_location}` : t.arrival_location ? `To ${t.arrival_location}` : null;
+export const formatTransportRoute = (t: Pick<Transport, "departure_location" | "arrival_location">) =>
+  t.departure_location && t.arrival_location ? `${t.departure_location} → ${t.arrival_location}` : t.departure_location ? `From ${t.departure_location}` : t.arrival_location ? `To ${t.arrival_location}` : null;
 
 export function formatTransportSchedule(t: Pick<Transport, "departure_date" | "departure_time" | "arrival_date" | "arrival_time">): string {
   const depDay = formatTripDateRange(t.departure_date, t.departure_date);
@@ -160,22 +147,14 @@ export function formatTransportSchedule(t: Pick<Transport, "departure_date" | "d
     const times = t.departure_time && t.arrival_time ? `${t.departure_time} → ${t.arrival_time}` : t.departure_time ?? (t.arrival_time ? `Arr ${t.arrival_time}` : null);
     return times ? `${depDay} · ${times}` : depDay;
   }
-  const arrDay = formatTripDateRange(t.arrival_date, t.arrival_date);
   if (!t.departure_time && !t.arrival_time) return formatTripDateRange(t.departure_date, t.arrival_date);
-  return `${depDay}${t.departure_time ? ` ${t.departure_time}` : ""} → ${arrDay}${t.arrival_time ? ` ${t.arrival_time}` : ""}`;
+  return `${depDay}${t.departure_time ? ` ${t.departure_time}` : ""} → ${formatTripDateRange(t.arrival_date, t.arrival_date)}${t.arrival_time ? ` ${t.arrival_time}` : ""}`;
 }
 
-const isFinitePair = (lat: number | null, lng: number | null): lat is number =>
-  lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
-
-export function getTransportFocusPoint(t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">): { lat: number; lng: number } | null {
-  if (isFinitePair(t.departure_lat, t.departure_lng)) return { lat: t.departure_lat, lng: t.departure_lng! };
-  if (isFinitePair(t.arrival_lat, t.arrival_lng)) return { lat: t.arrival_lat, lng: t.arrival_lng! };
-  return null;
-}
-
-export const hasAnyTransportCoords = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">) =>
-  getTransportFocusPoint(t) !== null;
+const isFinitePair = (lat: number | null, lng: number | null): lat is number => lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+export const getTransportFocusPoint = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">): { lat: number; lng: number } | null =>
+  isFinitePair(t.departure_lat, t.departure_lng) ? { lat: t.departure_lat, lng: t.departure_lng! } : isFinitePair(t.arrival_lat, t.arrival_lng) ? { lat: t.arrival_lat, lng: t.arrival_lng! } : null;
+export const hasAnyTransportCoords = (t: Pick<Transport, "departure_lat" | "departure_lng" | "arrival_lat" | "arrival_lng">) => getTransportFocusPoint(t) !== null;
 
 export const transportToFormValues = (t?: Transport | null): TransportFormValues => ({
   mode: t?.mode ?? "flight", title: t?.title ?? "", carrier: t?.carrier ?? "", referenceNumber: t?.reference_number ?? "", bookingRef: t?.booking_ref ?? "",
@@ -199,27 +178,19 @@ export function validateTransportForm(values: TransportFormValues): { errors: Tr
   else if (depMs !== null && arrMs !== null && arrMs < depMs) errors.arrivalDate = "Arrival date must be on or after departure date.";
   if (depTime && !TIME_RE.test(depTime)) errors.departureTime = "Use 24h HH:MM (00:00–23:59).";
   if (arrTime && !TIME_RE.test(arrTime)) errors.arrivalTime = "Use 24h HH:MM (00:00–23:59).";
-  if (!errors.departureTime && !errors.arrivalTime && depMs !== null && arrMs !== null && depMs === arrMs && depTime && arrTime && arrTime < depTime) {
-    errors.arrivalTime = "Arrival time must be on or after departure time on the same date.";
-  }
+  if (!errors.departureTime && !errors.arrivalTime && depMs !== null && arrMs !== null && depMs === arrMs && depTime && arrTime && arrTime < depTime) errors.arrivalTime = "Arrival time must be on or after departure time on the same date.";
 
   const [departure_lat, departure_lng] = validateCoordPair(values.departureLat, values.departureLng, "departureLat", "departureLng", errors);
   const [arrival_lat, arrival_lng] = validateCoordPair(values.arrivalLat, values.arrivalLng, "arrivalLat", "arrivalLng", errors);
-  const carrier = checkMax(values.carrier, MAX_CARRIER_CHARS, "Carrier", "carrier", errors);
-  const reference_number = checkMax(values.referenceNumber, MAX_REF_CHARS, "Reference number", "referenceNumber", errors);
-  const booking_ref = checkMax(values.bookingRef, MAX_BOOKING_REF_CHARS, "Booking reference", "bookingRef", errors);
-  const departure_location = checkMax(values.departureLocation, MAX_LOCATION_CHARS, "Origin location", "departureLocation", errors);
-  const arrival_location = checkMax(values.arrivalLocation, MAX_LOCATION_CHARS, "Destination location", "arrivalLocation", errors);
-  const notes = checkMax(values.notes, MAX_NOTES_CHARS, "Notes", "notes", errors);
+  const [carrier, reference_number, booking_ref, departure_location, arrival_location, notes] = [
+    checkMax(values.carrier, MAX_CARRIER_CHARS, "Carrier", "carrier", errors),
+    checkMax(values.referenceNumber, MAX_REF_CHARS, "Reference number", "referenceNumber", errors),
+    checkMax(values.bookingRef, MAX_BOOKING_REF_CHARS, "Booking reference", "bookingRef", errors),
+    checkMax(values.departureLocation, MAX_LOCATION_CHARS, "Origin location", "departureLocation", errors),
+    checkMax(values.arrivalLocation, MAX_LOCATION_CHARS, "Destination location", "arrivalLocation", errors),
+    checkMax(values.notes, MAX_NOTES_CHARS, "Notes", "notes", errors),
+  ];
 
   if (Object.keys(errors).length > 0) return { errors, payload: null };
-  return {
-    errors,
-    payload: {
-      mode: values.mode, title, carrier, reference_number, booking_ref,
-      departure_location, departure_lat, departure_lng, arrival_location, arrival_lat, arrival_lng,
-      departure_date: depRaw, departure_time: depTime || null,
-      arrival_date: arrRaw || null, arrival_time: arrTime || null, notes,
-    },
-  };
+  return { errors, payload: { mode: values.mode, title, carrier, reference_number, booking_ref, departure_location, departure_lat, departure_lng, arrival_location, arrival_lat, arrival_lng, departure_date: depRaw, departure_time: depTime || null, arrival_date: arrRaw || null, arrival_time: arrTime || null, notes } };
 }

@@ -46,7 +46,7 @@ function EmptyCard({ icon: Icon, title, body, cta, onAdd }: { icon: typeof BedDo
 }
 
 export function LogisticsPanel(props: LogisticsPanelProps) {
-  const { accommodations, transports, staysLoading, staysError, onRetryStays, transportsLoading, transportsError, onRetryTransports } = props;
+  const { accommodations, transports, staysLoading, staysError, onRetryStays, transportsLoading, transportsError, onRetryTransports, onAddStay, onEditStay, onDeleteStay, onFocusStay } = props;
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -58,11 +58,12 @@ export function LogisticsPanel(props: LogisticsPanelProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [pendingDelete, isDeleting]);
 
-  const [sortedStays, sortedTransports] = [sortAccommodationsChronologically(accommodations), sortTransportsChronologically(transports)];
+  const sorted = sortAccommodationsChronologically(accommodations);
+  const sortedTransports = sortTransportsChronologically(transports);
   const handleConfirmDelete = async () => {
     if (!pendingDelete || isDeleting) return;
     setIsDeleting(true); setDeleteError(null);
-    try { await (pendingDelete.kind === "stay" ? props.onDeleteStay(pendingDelete.item) : props.onDeleteTransport(pendingDelete.item)); setPendingDelete(null); }
+    try { await (pendingDelete.kind === "stay" ? onDeleteStay(pendingDelete.item) : props.onDeleteTransport(pendingDelete.item)); setPendingDelete(null); }
     catch (err: unknown) { setDeleteError(err instanceof Error ? err.message : `Failed to delete ${pendingDelete.kind}`); }
     finally { setIsDeleting(false); }
   };
@@ -73,17 +74,18 @@ export function LogisticsPanel(props: LogisticsPanelProps) {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 id="logistics-accommodations-heading" className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><BedDouble className="h-4 w-4 text-sky-600" aria-hidden="true" />Accommodations</h3>
-            <p className="text-xs text-slate-500">{formatCount(sortedStays.length, "stay")}</p>
+            <p className="text-xs text-slate-500">{formatCount(sorted.length, "stay")}</p>
           </div>
-          <button type="button" onClick={props.onAddStay} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add Stay</button>
+          <button type="button" disabled={staysLoading || Boolean(staysError)} onClick={onAddStay} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add Stay</button>
         </div>
         <SectionStatus label="accommodations" loading={staysLoading} error={staysError} onRetry={onRetryStays} />
-        {!staysLoading && !staysError && (sortedStays.length === 0 ? (
-          <EmptyCard icon={BedDouble} title="No stays added yet" body="Save hotels or rentals with check-in times and confirmation codes." cta="Add your first stay" onAdd={props.onAddStay} />
+        {!staysLoading && !staysError && (sorted.length === 0 ? (
+          <EmptyCard icon={BedDouble} title="No stays added yet" body="Save hotels or rentals with check-in times and confirmation codes." cta="Add your first stay" onAdd={onAddStay} />
         ) : (
           <ul className="space-y-2.5">
-            {sortedStays.map((stay) => {
-              const [geocoded, times] = [hasStayCoords(stay), formatStayTimes(stay.check_in_time, stay.check_out_time)];
+            {sorted.map((stay) => {
+              const geocoded = hasStayCoords(stay);
+              const times = formatStayTimes(stay.check_in_time, stay.check_out_time);
               return (
                 <li key={stay.id} className="rounded-xl border border-slate-200 bg-white p-3">
                   <div className="flex items-start justify-between gap-2">
@@ -105,8 +107,8 @@ export function LogisticsPanel(props: LogisticsPanelProps) {
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
                     <div>{isSafeHttpUrl(stay.url) && <a href={stay.url!} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"><ExternalLink className="h-3 w-3" aria-hidden="true" />Booking link</a>}</div>
                     <div className="flex items-center gap-1.5">
-                      {geocoded && props.onFocusStay && <button type="button" onClick={() => props.onFocusStay!(stay)} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Focus on Map</button>}
-                      <button type="button" aria-label={`Edit ${stay.name}`} onClick={() => props.onEditStay(stay)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"><Pencil className="h-3 w-3" aria-hidden="true" />Edit</button>
+                      {geocoded && onFocusStay && <button type="button" onClick={() => onFocusStay(stay)} className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Focus on Map</button>}
+                      <button type="button" aria-label={`Edit ${stay.name}`} onClick={() => onEditStay(stay)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"><Pencil className="h-3 w-3" aria-hidden="true" />Edit</button>
                       <button type="button" aria-label={`Delete ${stay.name}`} onClick={() => { setDeleteError(null); setPendingDelete({ kind: "stay", item: stay }); }} className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"><Trash2 className="h-3 w-3" aria-hidden="true" />Delete</button>
                     </div>
                   </div>
@@ -123,7 +125,7 @@ export function LogisticsPanel(props: LogisticsPanelProps) {
             <h3 id="logistics-transports-heading" className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Train className="h-4 w-4 text-sky-600" aria-hidden="true" />Transports</h3>
             <p className="text-xs text-slate-500">{formatCount(sortedTransports.length, "transport")}</p>
           </div>
-          <button type="button" onClick={props.onAddTransport} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add Transport</button>
+          <button type="button" disabled={transportsLoading || Boolean(transportsError)} onClick={props.onAddTransport} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add Transport</button>
         </div>
         <SectionStatus label="transports" loading={transportsLoading} error={transportsError} onRetry={onRetryTransports} />
         {!transportsLoading && !transportsError && sortedTransports.length === 0 && <EmptyCard icon={Train} title="No transports added yet" body="Save flights, trains, buses, and ferries with hub locations and PNR codes." cta="Add your first transport" onAdd={props.onAddTransport} />}

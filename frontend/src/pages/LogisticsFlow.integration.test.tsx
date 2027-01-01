@@ -20,10 +20,18 @@ const baseDay: DayWithStops = {
   notes: null, stops: [], staying_accommodations: [], check_out_accommodations: [], transports: [], created_at: "t", updated_at: "t",
 };
 
-describe("Logistics accommodations flow integration", () => {
+describe("Logistics flow integration", () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("fetch", fetchMock); });
   afterEach(() => { vi.unstubAllGlobals(); fetchMock.mockReset(); });
+
+  const baseReply = (url: string, onDays: () => void): Response | null => {
+    if (url === "/api/v1/health") return json({ status: "ok", database: "ok", version: "0.1.0" });
+    if (url === `/api/v1/trips/${trip.id}`) return json(trip);
+    if (url === `/api/v1/trips/${trip.id}/places`) return json([]);
+    if (url === `/api/v1/trips/${trip.id}/days`) { onDays(); return json([baseDay]); }
+    return null;
+  };
 
   it("creates via Photon, copies ref, focuses map, edits to ungeocoded, deletes, and resyncs days", async () => {
     const user = userEvent.setup();
@@ -34,21 +42,13 @@ describe("Logistics accommodations flow integration", () => {
 
     fetchMock.mockImplementation((input, init) => {
       const [url, method] = [urlOf(input), init?.method ?? "GET"];
-      if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
-      if (url === `/api/v1/trips/${trip.id}`) return Promise.resolve(json(trip));
-      if (url === `/api/v1/trips/${trip.id}/places`) return Promise.resolve(json([]));
-      if (url === `/api/v1/trips/${trip.id}/days`) { daysCalls += 1; return Promise.resolve(json([baseDay])); }
+      const base = baseReply(url, () => { daysCalls += 1; });
+      if (base) return Promise.resolve(base);
       if (url.startsWith("/api/v1/geo/search")) return Promise.resolve(json([{ name: "Hotel Kanra Kyoto", address: "190 Kitamachi", neighborhood: "Shimogyo", lat: 34.991, lng: 135.759, osm_type: "node", osm_id: 99, category_hint: "other" }]));
-      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "GET") return Promise.resolve(json(stays));
       if (url === `/api/v1/trips/${trip.id}/transports` && method === "GET") return Promise.resolve(json([]));
-      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "POST") {
-        const created: Accommodation = { id: "acc-1", trip_id: trip.id, ...JSON.parse(String(init?.body)), created_at: "t", updated_at: "t" };
-        stays = [created]; return Promise.resolve(json(created, 201));
-      }
-      if (url === "/api/v1/accommodations/acc-1" && method === "PATCH") {
-        stays = stays.map((s) => (s.id === "acc-1" ? { ...s, ...JSON.parse(String(init?.body)) } : s));
-        return Promise.resolve(json(stays[0]));
-      }
+      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "GET") return Promise.resolve(json(stays));
+      if (url === `/api/v1/trips/${trip.id}/accommodations` && method === "POST") { stays = [{ id: "acc-1", trip_id: trip.id, ...JSON.parse(String(init?.body)), created_at: "t", updated_at: "t" }]; return Promise.resolve(json(stays[0], 201)); }
+      if (url === "/api/v1/accommodations/acc-1" && method === "PATCH") { stays = [{ ...stays[0], ...JSON.parse(String(init?.body)) }]; return Promise.resolve(json(stays[0])); }
       if (url === "/api/v1/accommodations/acc-1" && method === "DELETE") { stays = []; return Promise.resolve(new Response(null, { status: 204 })); }
       return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
     });
@@ -100,10 +100,9 @@ describe("Logistics accommodations flow integration", () => {
 
     fetchMock.mockImplementation((input, init) => {
       const [url, method] = [urlOf(input), init?.method ?? "GET"];
-      if (url === "/api/v1/health") return Promise.resolve(json({ status: "ok", database: "ok", version: "0.1.0" }));
-      if (url === `/api/v1/trips/${trip.id}`) return Promise.resolve(json(trip));
-      if (url === `/api/v1/trips/${trip.id}/places` || url === `/api/v1/trips/${trip.id}/accommodations`) return Promise.resolve(json([]));
-      if (url === `/api/v1/trips/${trip.id}/days`) { daysCalls += 1; return Promise.resolve(json([baseDay])); }
+      const base = baseReply(url, () => { daysCalls += 1; });
+      if (base) return Promise.resolve(base);
+      if (url === `/api/v1/trips/${trip.id}/accommodations`) return Promise.resolve(json([]));
       if (url.startsWith("/api/v1/geo/search")) {
         const isTokyo = url.includes("Tokyo");
         return Promise.resolve(json([{ name: isTokyo ? "Tokyo Station" : "Kyoto Station", address: "Japan", neighborhood: null, lat: isTokyo ? 35.6812 : 34.9858, lng: isTokyo ? 139.7671 : 135.7588, osm_type: "node", osm_id: isTokyo ? 1 : 2, category_hint: "other" }]));

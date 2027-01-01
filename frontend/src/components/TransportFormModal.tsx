@@ -15,13 +15,7 @@ const cls = (err?: string) =>
 function Field({ id, label, error, onValueChange, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> & {
   id: string; label: ReactNode; error?: string; onValueChange: (v: string) => void;
 }) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-xs font-medium text-slate-700">{label}</label>
-      <input id={id} aria-invalid={Boolean(error)} onChange={(e) => onValueChange(e.target.value)} className={cls(error)} {...rest} />
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-    </div>
-  );
+  return <div><label htmlFor={id} className="block text-xs font-medium text-slate-700">{label}</label><input id={id} aria-invalid={Boolean(error)} onChange={(e) => onValueChange(e.target.value)} className={cls(error)} {...rest} />{error && <p className="mt-1 text-xs text-rose-600">{error}</p>}</div>;
 }
 
 interface HubFieldGroupProps {
@@ -57,8 +51,7 @@ function HubFieldGroup({ kind, tripCenter, location, lat, lng, errors, onChange,
         .then((res) => { if (!ctrl.signal.aborted) { setResults(res); setHasSearched(true); setIsSearching(false); } })
         .catch((err: unknown) => {
           if (!ctrl.signal.aborted && !isAbortError(err)) {
-            setSearchError(err instanceof ApiError ? err.message : "Hub search failed");
-            setResults([]); setHasSearched(false); setIsSearching(false);
+            setSearchError(err instanceof ApiError ? err.message : "Hub search failed"); setResults([]); setHasSearched(false); setIsSearching(false);
           }
         });
     }, 300);
@@ -79,12 +72,7 @@ function HubFieldGroup({ kind, tripCenter, location, lat, lng, errors, onChange,
         {results.length > 0 && (
           <ul role="listbox" aria-label={`${title} hub suggestions`} className="mt-2 max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xs">
             {results.map((geo, idx) => (
-              <li key={`${geo.osm_type ?? "g"}-${geo.osm_id ?? idx}-${geo.lat}`}>
-                <button type="button" role="option" aria-selected={false} onClick={() => { cancelSearch(); setQuery(geo.name); setResults([]); setHasSearched(false); setSearchError(null); onChange({ location: geo.name, lat: String(geo.lat), lng: String(geo.lng) }); }} className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs hover:bg-sky-50">
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />
-                  <span><span className="font-medium text-slate-900">{geo.name}</span>{(geo.address ?? geo.neighborhood) && <span className="block text-slate-500">{geo.address ?? geo.neighborhood}</span>}</span>
-                </button>
-              </li>
+              <li key={`${geo.osm_type ?? "g"}-${geo.osm_id ?? idx}-${geo.lat}`}><button type="button" role="option" aria-selected={false} onClick={() => { cancelSearch(); setQuery(geo.name); setResults([]); setHasSearched(false); setSearchError(null); onChange({ location: geo.name, lat: String(geo.lat), lng: String(geo.lng) }); }} className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs hover:bg-sky-50"><MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" /><span><span className="font-medium text-slate-900">{geo.name}</span>{(geo.address ?? geo.neighborhood) && <span className="block text-slate-500">{geo.address ?? geo.neighborhood}</span>}</span></button></li>
             ))}
           </ul>
         )}
@@ -114,8 +102,7 @@ export function TransportFormModal({ tripId, tripCenter, transport, onClose, onS
   }, [isSubmitting, onClose]);
 
   const setField = <K extends TransportFormField>(field: K, value: (typeof values)[K]) => {
-    setValues((p) => ({ ...p, [field]: value }));
-    setErrors((p) => (p[field] ? { ...p, [field]: undefined } : p));
+    setValues((p) => ({ ...p, [field]: value })); setErrors((p) => (p[field] ? { ...p, [field]: undefined } : p));
   };
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,30 +139,16 @@ export function TransportFormModal({ tripId, tripCenter, transport, onClose, onS
           <div className="grid gap-2.5 sm:grid-cols-3">
             <div>
               <label htmlFor="transport-mode" className="block text-xs font-medium text-slate-700">Mode <span className="text-rose-600">*</span></label>
-              <select id="transport-mode" value={values.mode} onChange={(e) => setField("mode", e.target.value as TransportMode)} className={cls(errors.mode)}>
-                {TRANSPORT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-              </select>
+              <select id="transport-mode" value={values.mode} onChange={(e) => setField("mode", e.target.value as TransportMode)} className={cls(errors.mode)}>{TRANSPORT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
               {errors.mode && <p className="mt-1 text-xs text-rose-600">{errors.mode}</p>}
             </div>
             <div className="sm:col-span-2"><Field id="transport-title" type="text" label={<>Title <span className="text-rose-600">*</span></>} value={values.title} error={errors.title} placeholder="e.g., Tokyo → Kyoto Shinkansen" onValueChange={(v) => setField("title", v)} /></div>
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <Field id="transport-carrier" type="text" label="Carrier" value={values.carrier} error={errors.carrier} placeholder="e.g., JR Central" onValueChange={(v) => setField("carrier", v)} />
-            <Field id="transport-ref-num" type="text" label="Reference number" value={values.referenceNumber} error={errors.referenceNumber} placeholder="e.g., Nozomi 23" onValueChange={(v) => setField("referenceNumber", v)} />
-            <Field id="transport-booking-ref" type="text" label="Booking reference / PNR" value={values.bookingRef} error={errors.bookingRef} placeholder="e.g., PNR-77" onValueChange={(v) => setField("bookingRef", v)} />
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {([["transport-dep-date", "Departure date", "date", "departureDate", true, undefined], ["transport-dep-time", "Departure time", "text", "departureTime", false, "09:00"], ["transport-arr-date", "Arrival date", "date", "arrivalDate", false, undefined], ["transport-arr-time", "Arrival time", "text", "arrivalTime", false, "11:15"]] as const).map(([id, text, type, field, req, ph]) => (
-              <Field key={id} id={id} type={type} label={req ? <>{text} <span className="text-rose-600">*</span></> : text} value={values[field]} error={errors[field]} placeholder={ph} onValueChange={(v) => setField(field, v)} />
-            ))}
-          </div>
+          <div className="grid gap-2.5 sm:grid-cols-3">{([["transport-carrier", "Carrier", "carrier", "e.g., JR Central"], ["transport-ref-num", "Reference number", "referenceNumber", "e.g., Nozomi 23"], ["transport-booking-ref", "Booking reference / PNR", "bookingRef", "e.g., PNR-77"]] as const).map(([id, label, field, ph]) => <Field key={id} id={id} type="text" label={label} value={values[field]} error={errors[field]} placeholder={ph} onValueChange={(v) => setField(field, v)} />)}</div>
+          <div className="grid gap-2.5 sm:grid-cols-2">{([["transport-dep-date", "Departure date", "date", "departureDate", true, undefined], ["transport-dep-time", "Departure time", "text", "departureTime", false, "09:00"], ["transport-arr-date", "Arrival date", "date", "arrivalDate", false, undefined], ["transport-arr-time", "Arrival time", "text", "arrivalTime", false, "11:15"]] as const).map(([id, text, type, field, req, ph]) => <Field key={id} id={id} type={type} label={req ? <>{text} <span className="text-rose-600">*</span></> : text} value={values[field]} error={errors[field]} placeholder={ph} onValueChange={(v) => setField(field, v)} />)}</div>
           <HubFieldGroup {...hubProps("origin", "departure")} />
           <HubFieldGroup {...hubProps("destination", "arrival")} />
-          <div>
-            <label htmlFor="transport-notes" className="block text-xs font-medium text-slate-700">Notes</label>
-            <textarea id="transport-notes" rows={2} value={values.notes} onChange={(e) => setField("notes", e.target.value)} placeholder="Platform, terminal, seat, baggage info..." className={cls(errors.notes)} />
-            {errors.notes && <p className="mt-1 text-xs text-rose-600">{errors.notes}</p>}
-          </div>
+          <div><label htmlFor="transport-notes" className="block text-xs font-medium text-slate-700">Notes</label><textarea id="transport-notes" rows={2} value={values.notes} onChange={(e) => setField("notes", e.target.value)} placeholder="Platform, terminal, seat, baggage info..." className={cls(errors.notes)} />{errors.notes && <p className="mt-1 text-xs text-rose-600">{errors.notes}</p>}</div>
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
             <button type="button" disabled={isSubmitting} onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
             <button type="submit" disabled={isSubmitting} className="rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-50">{isSubmitting ? "Saving..." : isEdit ? "Save Changes" : "Add Transport"}</button>
