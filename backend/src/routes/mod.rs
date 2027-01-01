@@ -11,6 +11,7 @@ pub mod days;
 pub mod geo;
 pub mod health;
 pub mod places;
+pub mod transports;
 pub mod trips;
 
 /// JSON extractor that converts Axum rejections into `AppError::Validation` (`400`).

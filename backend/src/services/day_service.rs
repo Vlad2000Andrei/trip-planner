@@ -16,8 +16,9 @@ use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
 use crate::models::route::{
     DayRouteLeg, DayRouteResponse, OptimizeDayResponse, RouteLegKind, RoutePoint,
 };
+use crate::models::transport::{link_transports_to_day, Transport};
 use crate::services::router::{external_maps_url, RouterProvider};
-use crate::services::{accommodation_service, now_iso_utc};
+use crate::services::{accommodation_service, now_iso_utc, transport_service};
 
 const STOP_COLS: &str = "ds.id AS stop_id, ds.day_id, ds.place_id, ds.position, \
     ds.start_time, ds.duration_min, ds.travel_mode_to_next, ds.notes AS stop_notes, \
@@ -32,12 +33,14 @@ fn day_from_row(
     r: SqliteRow,
     stops: Vec<DayStop>,
     accommodations: &[Accommodation],
+    transports: &[Transport],
 ) -> Result<DayWithStops, AppError> {
     let s = |col| r.try_get::<String, _>(col);
     let mode = s("default_travel_mode")?;
     let date = s("date")?;
     let (staying_accommodations, check_out_accommodations) =
         link_accommodations_to_day(&date, accommodations);
+    let day_transports = link_transports_to_day(&date, transports);
     Ok(DayWithStops {
         id: s("id")?,
         trip_id: s("trip_id")?,
@@ -49,7 +52,7 @@ fn day_from_row(
         stops,
         staying_accommodations,
         check_out_accommodations,
-        transports: Vec::new(),
+        transports: day_transports,
         created_at: s("created_at")?,
         updated_at: s("updated_at")?,
     })
@@ -121,7 +124,8 @@ async fn fetch_day(conn: &mut SqliteConnection, day_id: &str) -> Result<DayWithS
     let trip_id: String = day_row.try_get("trip_id")?;
     let accommodations =
         accommodation_service::fetch_trip_accommodations(&mut *conn, &trip_id).await?;
-    day_from_row(day_row, stops, &accommodations)
+    let transports = transport_service::fetch_trip_transports(&mut *conn, &trip_id).await?;
+    day_from_row(day_row, stops, &accommodations, &transports)
 }
 
 pub async fn list_days(pool: &SqlitePool, trip_id: &str) -> Result<Vec<DayWithStops>, AppError> {
@@ -158,12 +162,13 @@ pub async fn list_days(pool: &SqlitePool, trip_id: &str) -> Result<Vec<DayWithSt
     }
     let accommodations =
         accommodation_service::fetch_trip_accommodations(&mut conn, trip_id).await?;
+    let transports = transport_service::fetch_trip_transports(&mut conn, trip_id).await?;
     day_rows
         .into_iter()
         .map(|r| {
             let id: String = r.try_get("id")?;
             let s = by_day.remove(&id).unwrap_or_default();
-            day_from_row(r, s, &accommodations)
+            day_from_row(r, s, &accommodations, &transports)
         })
         .collect()
 }
