@@ -18,7 +18,7 @@ export function MobileNav({ activeTab, onSelectTab }: MobileNavProps) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-xs"
     >
       <div className="mx-auto grid max-w-lg grid-cols-4">
         {MOBILE_TABS.map(({ id, label, Icon }) => {

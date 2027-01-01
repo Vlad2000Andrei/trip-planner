@@ -511,7 +511,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white py-2.5 pr-[calc(1rem+env(safe-area-inset-right))] pl-[calc(1rem+env(safe-area-inset-left))]">
         <div className="flex flex-wrap items-center gap-3">
           <Link to="/" aria-label="Back to trips" className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -536,7 +536,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
       {isMobile ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {tripStatusNotice ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">{tripStatusNotice}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(5rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))]">{tripStatusNotice}</div>
           ) : trip && mobileTab === "map" ? (
             <div className="relative min-h-[320px] flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))]">
               <MobileMapView
@@ -547,7 +547,7 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
               />
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(5rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))]">
               {trip && mobileTab === "today" && (
                 daysLoading ? (
                   <div role="status" aria-label="Loading trip days" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
