@@ -7,7 +7,7 @@ export interface MapsLinks { googleUrl: string | null; appleUrl: string | null; 
 const GOOGLE_MODES: Record<TravelMode, string> = { walk: "walking", bike: "bicycling", drive: "driving", transit: "transit" };
 const APPLE_MODES: Record<TravelMode, string> = { walk: "w", bike: "c", drive: "d", transit: "r" };
 
-const normCoord = (n: number) => (n === 0 ? 0 : n);
+const normCoord = (n: number) => (Math.abs(n) < 5e-7 ? 0 : n);
 const formatCoords = (lat: number, lng: number) => `${normCoord(lat).toFixed(6)},${normCoord(lng).toFixed(6)}`;
 
 function formatLabel(target: MapsTarget): string | null {

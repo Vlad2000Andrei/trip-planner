@@ -31,8 +31,8 @@ describe("mapsLinks", () => {
     expect(aUrl.searchParams.get("ll")).toBeNull();
   });
 
-  it("supports pin lookup with coords + Unicode name and normalizes -0 coordinates", () => {
-    const { googleUrl, appleUrl } = buildMapsLinks({ name: "Null Island 🏝️", lat: -0, lng: -0 });
+  it("supports pin lookup with coords + Unicode name and normalizes -0 / near-zero coordinates", () => {
+    const { googleUrl, appleUrl } = buildMapsLinks({ name: "Null Island 🏝️", lat: -1e-8, lng: -0 });
     expect(new URL(googleUrl!).searchParams.get("query")).toBe("0.000000,0.000000");
     const aUrl = new URL(appleUrl!);
     expect(aUrl.searchParams.get("ll")).toBe("0.000000,0.000000");

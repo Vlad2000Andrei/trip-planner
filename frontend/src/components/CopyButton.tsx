@@ -43,9 +43,9 @@ export function CopyButton({ text, label = "Copy", copiedLabel = "Copied", ariaL
 
   return (
     <button type="button" aria-label={status === "idle" ? (ariaLabel ?? label) : textLabel} onClick={() => void handleCopy()}
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${tone} ${className}`}>
-      <Icon className="h-3 w-3" aria-hidden="true" />
-      <span aria-live="polite">{textLabel}</span>
+      className={`inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-left text-[11px] font-medium transition ${tone} ${className}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span aria-live="polite" className="min-w-0 break-all">{textLabel}</span>
     </button>
   );
 }

@@ -74,6 +74,13 @@ describe("MobileTodayView", () => {
     expect(onSelectDay).toHaveBeenCalledWith("d-1");
   });
 
+  it("ignores stale dayRoute belonging to a different day", () => {
+    const dayWithStops = { ...days[1]!, id: "d-1", day_number: 1 };
+    render(<MobileTodayView days={[dayWithStops]} activeDayId="d-1" dayRoute={sampleRoute} onSelectDay={vi.fn()} />);
+    expect(screen.getByText("清水寺 Kiyomizu-dera")).toBeInTheDocument();
+    expect(screen.queryByText(/transit · 15 min/i)).not.toBeInTheDocument();
+  });
+
   it("falls back to Day 1 when todayIso is outside trip range and distinguishes empty day vs draft trip", async () => {
     const user = userEvent.setup();
     const onOpenTab = vi.fn();

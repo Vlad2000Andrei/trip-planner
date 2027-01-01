@@ -54,7 +54,7 @@ No database or backend API changes required (reuses `/api/v1/trips/:id/*` endpoi
 ## TDD Test Plan (Write First)
 
 ### Unit Tests
-- Frontend: `utils/mapsLinks.test.ts` (Google/Apple URLs, Unicode names, all 4 modes), `utils/date.test.ts` (`selectDefaultDayIndex` inside range, before range, after range, empty days), `hooks/useGeolocation.test.ts` (does not auto-prompt on mount, success, permission denied, unsupported browser), `hooks/useMediaQuery.test.ts`.
+- Frontend: `utils/mapsLinks.test.ts` (Google/Apple URLs, Unicode names, all 4 modes), `utils/date.test.ts` (`resolveTodayOrFirstDay` inside range, before range, after range, empty days), `hooks/useGeolocation.test.ts` (does not auto-prompt on mount, success, permission denied, unsupported browser), `hooks/useMediaQuery.test.ts`.
 
 ### Component Tests
 - Frontend (RTL + mocked MapLibre & mocked geolocation): `MobileNav.test.tsx`, `MobileTodayView.test.tsx` (defaults to matching date, copy & Maps links, draft empty state), `MobileMapView.test.tsx` (`Near Me` button triggers GPS, category pills filter pins, denied GPS banner), `MobileBookingsView.test.tsx` (copy confirmation codes), `ShortlistPanel.test.tsx` (distance badge + sort by distance when `userCoords` present).

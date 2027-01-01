@@ -437,7 +437,10 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
           places={places}
           selectedPlaceId={selectedPlaceId}
           hoveredPlaceId={hoveredPlaceId}
-          onSelectPlace={(p) => setSelectedPlaceId(p.id)}
+          onSelectPlace={(p) => {
+            setSelectedPlaceId(p.id);
+            if (isMobile) setMobileTab("map");
+          }}
           onHoverPlace={(p) => setHoveredPlaceId(p?.id ?? null)}
           onAddPlace={() => setPlaceModal({ place: null })}
           onEditPlace={(p) => setPlaceModal({ place: p })}
@@ -502,11 +505,11 @@ export function TripWorkspace({ onAddPlace, initialTab = "shortlists" }: TripWor
       {isMobile ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {tripStatusNotice ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-20">{tripStatusNotice}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">{tripStatusNotice}</div>
           ) : trip && mobileTab === "map" ? (
-            <div className="relative min-h-[320px] flex-1 pb-16">{mapElement}</div>
+            <div className="relative min-h-[320px] flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))]">{mapElement}</div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-20">
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
               {trip && mobileTab === "today" && (
                 daysLoading ? (
                   <div role="status" aria-label="Loading trip days" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-xs text-slate-600">
