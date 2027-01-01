@@ -1,0 +1,538 @@
+use std::collections::HashMap;
+
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Row, SqliteConnection, SqlitePool};
+use uuid::Uuid;
+
+use crate::error::AppError;
+use crate::models::day::{
+    validate_reorder_ids, AddDayStopRequest, DayStop, DayStopPlace, DayWithStops,
+    ReorderStopsRequest, TravelMode, UpdateDayRequest, UpdateDayStopRequest,
+};
+use crate::models::place::{PlaceCategory, PlacePriority, PlaceStatus};
+use crate::services::now_iso_utc;
+
+const STOP_COLS: &str = "ds.id AS stop_id, ds.day_id, ds.place_id, ds.position, \
+    ds.start_time, ds.duration_min, ds.travel_mode_to_next, ds.notes AS stop_notes, \
+    ds.created_at AS stop_created_at, ds.updated_at AS stop_updated_at, \
+    p.trip_id AS place_trip_id, p.name AS place_name, p.category AS place_category, \
+    p.priority AS place_priority, p.status AS place_status, p.lat AS place_lat, p.lng AS place_lng, \
+    p.address AS place_address, p.neighborhood AS place_neighborhood, p.url AS place_url, \
+    p.estimated_duration_min AS place_estimated_duration_min, p.tags AS place_tags, \
+    p.notes AS place_notes, p.created_at AS place_created_at, p.updated_at AS place_updated_at";
+
+fn day_from_row(r: SqliteRow, stops: Vec<DayStop>) -> Result<DayWithStops, AppError> {
+    let s = |col| r.try_get::<String, _>(col);
+    let mode = s("default_travel_mode")?;
+    Ok(DayWithStops {
+        id: s("id")?,
+        trip_id: s("trip_id")?,
+        date: s("date")?,
+        day_number: r.try_get("day_number")?,
+        title: r.try_get("title")?,
+        default_travel_mode: TravelMode::from_db_str(&mode)?,
+        notes: r.try_get("notes")?,
+        stops,
+        staying_accommodations: Vec::new(),
+        check_out_accommodations: Vec::new(),
+        transports: Vec::new(),
+        created_at: s("created_at")?,
+        updated_at: s("updated_at")?,
+    })
+}
+
+fn into_stop(r: SqliteRow) -> Result<DayStop, AppError> {
+    let s = |col| r.try_get::<String, _>(col);
+    let tags = serde_json::from_str(&s("place_tags")?)
+        .map_err(|e| AppError::internal(format!("corrupt places.tags: {e}")))?;
+    let mode: Option<String> = r.try_get("travel_mode_to_next")?;
+    let place_id = s("place_id")?;
+    Ok(DayStop {
+        id: s("stop_id")?,
+        day_id: s("day_id")?,
+        place_id: place_id.clone(),
+        position: r.try_get("position")?,
+        start_time: r.try_get("start_time")?,
+        duration_min: r.try_get("duration_min")?,
+        travel_mode_to_next: mode.as_deref().map(TravelMode::from_db_str).transpose()?,
+        notes: r.try_get("stop_notes")?,
+        place: DayStopPlace {
+            id: place_id,
+            trip_id: s("place_trip_id")?,
+            name: s("place_name")?,
+            category: PlaceCategory::from_db_str(&s("place_category")?)?,
+            priority: PlacePriority::from_db_str(&s("place_priority")?)?,
+            status: PlaceStatus::from_db_str(&s("place_status")?)?,
+            lat: r.try_get("place_lat")?,
+            lng: r.try_get("place_lng")?,
+            address: r.try_get("place_address")?,
+            neighborhood: r.try_get("place_neighborhood")?,
+            url: r.try_get("place_url")?,
+            estimated_duration_min: r.try_get("place_estimated_duration_min")?,
+            tags,
+            notes: r.try_get("place_notes")?,
+            created_at: s("place_created_at")?,
+            updated_at: s("place_updated_at")?,
+        },
+        created_at: s("stop_created_at")?,
+        updated_at: s("stop_updated_at")?,
+    })
+}
+
+async fn fetch_stop(conn: &mut SqliteConnection, stop_id: &str) -> Result<DayStop, AppError> {
+    let sql = format!(
+        "SELECT {STOP_COLS} FROM day_stops ds JOIN places p ON p.id = ds.place_id WHERE ds.id = ?1"
+    );
+    let row = sqlx::query(&sql).bind(stop_id).fetch_optional(conn).await?;
+    into_stop(row.ok_or_else(|| AppError::not_found(format!("Stop {stop_id} not found")))?)
+}
+
+async fn fetch_day(conn: &mut SqliteConnection, day_id: &str) -> Result<DayWithStops, AppError> {
+    let day_sql = "SELECT d.id, d.trip_id, d.date, \
+        (SELECT COUNT(*) FROM days d2 WHERE d2.trip_id = d.trip_id AND d2.date <= d.date) AS day_number, \
+        d.title, d.default_travel_mode, d.notes, d.created_at, d.updated_at FROM days d WHERE d.id = ?1";
+    let day_row = sqlx::query(day_sql)
+        .bind(day_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Day {day_id} not found")))?;
+    let stops_sql = format!("SELECT {STOP_COLS} FROM day_stops ds JOIN places p ON p.id = ds.place_id WHERE ds.day_id = ?1 ORDER BY ds.position ASC, ds.id ASC");
+    let stops = sqlx::query(&stops_sql)
+        .bind(day_id)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(into_stop)
+        .collect::<Result<Vec<_>, _>>()?;
+    day_from_row(day_row, stops)
+}
+
+pub async fn list_days(pool: &SqlitePool, trip_id: &str) -> Result<Vec<DayWithStops>, AppError> {
+    let mut conn = pool.acquire().await?;
+    if sqlx::query_scalar::<_, i64>("SELECT 1 FROM trips WHERE id = ?1")
+        .bind(trip_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::not_found(format!("Trip {trip_id} not found")));
+    }
+    let days_sql = "SELECT id, trip_id, date, ROW_NUMBER() OVER (ORDER BY date ASC) AS day_number, \
+        title, default_travel_mode, notes, created_at, updated_at FROM days WHERE trip_id = ?1 ORDER BY date ASC";
+    let day_rows = sqlx::query(days_sql)
+        .bind(trip_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    if day_rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stops_sql = format!(
+        "SELECT {STOP_COLS} FROM day_stops ds JOIN days d ON d.id = ds.day_id \
+         JOIN places p ON p.id = ds.place_id WHERE d.trip_id = ?1 ORDER BY d.date ASC, ds.position ASC, ds.id ASC"
+    );
+    let mut by_day: HashMap<String, Vec<DayStop>> = HashMap::new();
+    for row in sqlx::query(&stops_sql)
+        .bind(trip_id)
+        .fetch_all(&mut *conn)
+        .await?
+    {
+        let stop = into_stop(row)?;
+        by_day.entry(stop.day_id.clone()).or_default().push(stop);
+    }
+    day_rows
+        .into_iter()
+        .map(|r| {
+            let id: String = r.try_get("id")?;
+            let s = by_day.remove(&id).unwrap_or_default();
+            day_from_row(r, s)
+        })
+        .collect()
+}
+
+pub async fn update_day(
+    pool: &SqlitePool,
+    day_id: &str,
+    req: UpdateDayRequest,
+) -> Result<DayWithStops, AppError> {
+    let mut tx = pool.begin().await?;
+    let cur = fetch_day(&mut tx, day_id).await?;
+    let (title, mode, notes) = req.merge_and_validate(&cur)?;
+    let now = now_iso_utc();
+    sqlx::query("UPDATE days SET title = ?2, default_travel_mode = ?3, notes = ?4, updated_at = ?5 WHERE id = ?1")
+        .bind(day_id).bind(&title).bind(mode.as_str()).bind(&notes).bind(&now).execute(&mut *tx).await?;
+    let updated = fetch_day(&mut tx, day_id).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+pub async fn add_stop(
+    pool: &SqlitePool,
+    day_id: &str,
+    req: AddDayStopRequest,
+) -> Result<DayStop, AppError> {
+    let (place_id, position, f) = req.validate()?;
+    let mut tx = pool.begin().await?;
+    let day_trip: String = sqlx::query_scalar("SELECT trip_id FROM days WHERE id = ?1")
+        .bind(day_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Day {day_id} not found")))?;
+    let place_trip: String = sqlx::query_scalar("SELECT trip_id FROM places WHERE id = ?1")
+        .bind(&place_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Place {place_id} not found")))?;
+    if place_trip != day_trip {
+        return Err(AppError::validation(
+            "Place does not belong to the same trip as this day",
+        ));
+    }
+    if sqlx::query_scalar::<_, i64>("SELECT 1 FROM day_stops WHERE day_id = ?1 AND place_id = ?2")
+        .bind(day_id)
+        .bind(&place_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some()
+    {
+        return Err(AppError::conflict(
+            "PLACE_ALREADY_SCHEDULED",
+            "Place is already scheduled on this day",
+        ));
+    }
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM day_stops WHERE day_id = ?1")
+        .bind(day_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let pos = position.map_or(count, |p| p.min(count));
+    let now = now_iso_utc();
+    if pos < count {
+        sqlx::query("UPDATE day_stops SET position = position + 1, updated_at = ?3 WHERE day_id = ?1 AND position >= ?2")
+            .bind(day_id).bind(pos).bind(&now).execute(&mut *tx).await?;
+    }
+    let sid = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO day_stops (id, day_id, place_id, position, start_time, duration_min, travel_mode_to_next, notes, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+    )
+    .bind(&sid).bind(day_id).bind(&place_id).bind(pos)
+    .bind(&f.start_time).bind(f.duration_min).bind(f.travel_mode_to_next.map(TravelMode::as_str)).bind(&f.notes).bind(&now)
+    .execute(&mut *tx).await?;
+    let stop = fetch_stop(&mut tx, &sid).await?;
+    tx.commit().await?;
+    Ok(stop)
+}
+
+pub async fn update_stop(
+    pool: &SqlitePool,
+    stop_id: &str,
+    req: UpdateDayStopRequest,
+) -> Result<DayStop, AppError> {
+    let mut tx = pool.begin().await?;
+    let cur = fetch_stop(&mut tx, stop_id).await?;
+    let f = req.merge_and_validate(&cur)?;
+    let now = now_iso_utc();
+    sqlx::query("UPDATE day_stops SET start_time = ?2, duration_min = ?3, travel_mode_to_next = ?4, notes = ?5, updated_at = ?6 WHERE id = ?1")
+        .bind(stop_id).bind(&f.start_time).bind(f.duration_min)
+        .bind(f.travel_mode_to_next.map(TravelMode::as_str)).bind(&f.notes).bind(&now)
+        .execute(&mut *tx).await?;
+    let updated = fetch_stop(&mut tx, stop_id).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+pub async fn delete_stop(pool: &SqlitePool, stop_id: &str) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
+    let day_id: String = sqlx::query_scalar("SELECT day_id FROM day_stops WHERE id = ?1")
+        .bind(stop_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Stop {stop_id} not found")))?;
+    sqlx::query("DELETE FROM day_stops WHERE id = ?1")
+        .bind(stop_id)
+        .execute(&mut *tx)
+        .await?;
+    let rem: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT id, position FROM day_stops WHERE day_id = ?1 ORDER BY position ASC, id ASC",
+    )
+    .bind(&day_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now = now_iso_utc();
+    for (idx, (id, pos)) in rem.into_iter().enumerate() {
+        let new_pos = idx as i64;
+        if pos != new_pos {
+            sqlx::query("UPDATE day_stops SET position = ?2, updated_at = ?3 WHERE id = ?1")
+                .bind(id)
+                .bind(new_pos)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn reorder_stops(
+    pool: &SqlitePool,
+    day_id: &str,
+    req: ReorderStopsRequest,
+) -> Result<DayWithStops, AppError> {
+    let mut tx = pool.begin().await?;
+    if sqlx::query_scalar::<_, i64>("SELECT 1 FROM days WHERE id = ?1")
+        .bind(day_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::not_found(format!("Day {day_id} not found")));
+    }
+    let existing: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM day_stops WHERE day_id = ?1 ORDER BY position ASC, id ASC",
+    )
+    .bind(day_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    validate_reorder_ids(&existing, &req.stop_ids)?;
+    let now = now_iso_utc();
+    for (idx, sid) in req.stop_ids.iter().enumerate() {
+        let n = sqlx::query(
+            "UPDATE day_stops SET position = ?1, updated_at = ?2 WHERE id = ?3 AND day_id = ?4",
+        )
+        .bind(idx as i64)
+        .bind(&now)
+        .bind(sid)
+        .bind(day_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n != 1 {
+            return Err(AppError::internal(format!(
+                "unexpected affected rows ({n}) updating stop {sid}"
+            )));
+        }
+    }
+    let updated = fetch_day(&mut tx, day_id).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::test_support::TestDb;
+    use crate::models::place::{CreatePlaceRequest, PlaceCategory};
+    use crate::models::trip::CreateTripRequest;
+    use crate::services::{place_service, trip_service};
+
+    fn nf<T: std::fmt::Debug>(r: Result<T, AppError>) -> bool {
+        matches!(r, Err(AppError::NotFound(_)))
+    }
+    fn val<T: std::fmt::Debug>(r: Result<T, AppError>) -> bool {
+        matches!(r, Err(AppError::Validation(_)))
+    }
+    fn s_req(pid: &str, pos: Option<i64>) -> AddDayStopRequest {
+        AddDayStopRequest {
+            place_id: pid.into(),
+            position: pos,
+            ..Default::default()
+        }
+    }
+    fn pos_of(stops: &[DayStop]) -> Vec<(String, i64)> {
+        stops.iter().map(|s| (s.id.clone(), s.position)).collect()
+    }
+    async fn reord(p: &SqlitePool, did: &str, ids: Vec<String>) -> Result<DayWithStops, AppError> {
+        reorder_stops(p, did, ReorderStopsRequest { stop_ids: ids }).await
+    }
+    async fn patch_day(p: &SqlitePool, did: &str, j: &str) -> Result<DayWithStops, AppError> {
+        update_day(p, did, serde_json::from_str(j).unwrap()).await
+    }
+    async fn patch_stop(p: &SqlitePool, sid: &str, j: &str) -> Result<DayStop, AppError> {
+        update_stop(p, sid, serde_json::from_str(j).unwrap()).await
+    }
+    async fn setup_trip(
+        p: &SqlitePool,
+        title: &str,
+        dates: Option<(&str, &str)>,
+    ) -> (String, Vec<String>) {
+        let mut req = CreateTripRequest {
+            title: title.into(),
+            ..Default::default()
+        };
+        if let Some((s, e)) = dates {
+            (req.start_date, req.end_date) = (Some(s.into()), Some(e.into()));
+        }
+        let trip = trip_service::create_trip(p, req).await.unwrap();
+        let days = sqlx::query_scalar("SELECT id FROM days WHERE trip_id = ?1 ORDER BY date ASC")
+            .bind(&trip.id)
+            .fetch_all(p)
+            .await
+            .unwrap();
+        (trip.id, days)
+    }
+    async fn mk_place(p: &SqlitePool, tid: &str, name: &str) -> String {
+        let r = CreatePlaceRequest {
+            name: name.into(),
+            category: PlaceCategory::Food,
+            priority: None,
+            status: None,
+            lat: 35.0,
+            lng: 135.7,
+            address: None,
+            neighborhood: None,
+            url: None,
+            estimated_duration_min: Some(45),
+            tags: vec!["tag".into()],
+            notes: None,
+        };
+        place_service::create_place(p, tid, r).await.unwrap().id
+    }
+
+    #[tokio::test]
+    async fn component_list_and_update_days() {
+        let db = TestDb::new().await;
+        let p = db.pool();
+        assert!(nf(list_days(p, "no").await) && nf(patch_day(p, "no", "{}").await));
+        let (draft_id, _) = setup_trip(p, "Draft", None).await;
+        assert!(list_days(p, &draft_id).await.unwrap().is_empty());
+
+        let (tid, days) = setup_trip(p, "Kyoto", Some(("2026-10-12", "2026-10-14"))).await;
+        let p1 = mk_place(p, &tid, "Nishiki").await;
+        let p2 = mk_place(p, &tid, "Kiyomizu").await;
+        add_stop(p, &days[1], s_req(&p1, None)).await.unwrap();
+        add_stop(p, &days[1], s_req(&p2, Some(0))).await.unwrap();
+
+        let j_up =
+            r#"{"title":"  Higashiyama  ","default_travel_mode":"transit","notes":"  Early  "}"#;
+        let pt = patch_day(p, &days[1], j_up).await.unwrap();
+        assert!(pt.day_number == 2 && pt.title.as_deref() == Some("Higashiyama"));
+        assert!(pt.default_travel_mode == TravelMode::Transit);
+        assert!(pt.notes.as_deref() == Some("Early") && pt.stops.len() == 2);
+
+        let clr = patch_day(p, &days[1], r#"{"title":null,"notes":null}"#)
+            .await
+            .unwrap();
+        assert!(clr.title.is_none() && clr.notes.is_none());
+        assert_eq!(clr.default_travel_mode, TravelMode::Transit);
+        let bad_d = UpdateDayRequest {
+            title: Some(Some("x".repeat(201))),
+            ..Default::default()
+        };
+        assert!(val(update_day(p, &days[1], bad_d).await));
+
+        let listed = list_days(p, &tid).await.unwrap();
+        assert_eq!(
+            listed.iter().map(|d| d.day_number).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        assert!(listed[1].stops[0].position == 0 && listed[1].stops[0].place.name == "Kiyomizu");
+        assert!(listed[1].stops[1].position == 1 && listed[1].stops[1].place.name == "Nishiki");
+        assert!(listed[1].staying_accommodations.is_empty());
+        assert!(listed[1].check_out_accommodations.is_empty() && listed[1].transports.is_empty());
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn component_add_stop_guards_cross_trip_and_same_day_duplicates() {
+        let db = TestDb::new().await;
+        let p = db.pool();
+        let (tid1, d1) = setup_trip(p, "T1", Some(("2026-10-12", "2026-10-13"))).await;
+        let (tid2, _) = setup_trip(p, "T2", Some(("2026-10-12", "2026-10-12"))).await;
+        let p1 = mk_place(p, &tid1, "Arashiyama").await;
+        let p_foreign = mk_place(p, &tid2, "Senso-ji").await;
+
+        assert!(nf(add_stop(p, "no-day", s_req(&p1, None)).await));
+        assert!(nf(add_stop(p, &d1[0], s_req("no-place", None)).await));
+        assert!(val(add_stop(p, &d1[0], s_req(&p_foreign, None)).await));
+
+        let req = AddDayStopRequest {
+            place_id: p1.clone(),
+            position: Some(99),
+            start_time: Some("09:00".into()),
+            duration_min: Some(90),
+            travel_mode_to_next: Some(TravelMode::Walk),
+            notes: Some("AM".into()),
+        };
+        let s1 = add_stop(p, &d1[0], req).await.unwrap();
+        assert!(s1.position == 0 && s1.place.id == p1);
+
+        let dup = add_stop(p, &d1[0], s_req(&p1, None)).await;
+        assert!(
+            matches!(dup, Err(AppError::Conflict { ref code, .. }) if code == "PLACE_ALREADY_SCHEDULED")
+        );
+        assert_eq!(
+            add_stop(p, &d1[1], s_req(&p1, None)).await.unwrap().day_id,
+            d1[1]
+        );
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn component_update_delete_compact_and_atomic_reorder() {
+        let db = TestDb::new().await;
+        let p = db.pool();
+        let (tid, days) = setup_trip(p, "Trip", Some(("2026-10-12", "2026-10-12"))).await;
+        let (p1, p2, p3) = (
+            mk_place(p, &tid, "P1").await,
+            mk_place(p, &tid, "P2").await,
+            mk_place(p, &tid, "P3").await,
+        );
+
+        let r1 = AddDayStopRequest {
+            place_id: p1.clone(),
+            start_time: Some("10:00".into()),
+            duration_min: Some(60),
+            travel_mode_to_next: Some(TravelMode::Bike),
+            notes: Some("Keep".into()),
+            ..Default::default()
+        };
+        let s1 = add_stop(p, &days[0], r1).await.unwrap();
+        let s2 = add_stop(p, &days[0], s_req(&p2, None)).await.unwrap();
+        let s3 = add_stop(p, &days[0], s_req(&p3, None)).await.unwrap();
+
+        assert!(nf(patch_stop(p, "no", "{}").await));
+        assert!(val(patch_stop(p, &s1.id, r#"{"start_time":"25:00"}"#).await));
+        let pt = patch_stop(p, &s1.id, r#"{"duration_min":75}"#)
+            .await
+            .unwrap();
+        assert!(pt.duration_min == Some(75) && pt.start_time.as_deref() == Some("10:00"));
+        assert!(
+            pt.travel_mode_to_next == Some(TravelMode::Bike) && pt.notes.as_deref() == Some("Keep")
+        );
+
+        let j_clr =
+            r#"{"start_time":null,"duration_min":null,"travel_mode_to_next":null,"notes":null}"#;
+        let clr = patch_stop(p, &s1.id, j_clr).await.unwrap();
+        assert!(clr.start_time.is_none() && clr.duration_min.is_none());
+        assert!(clr.travel_mode_to_next.is_none() && clr.notes.is_none());
+
+        let re = reord(
+            p,
+            &days[0],
+            vec![s3.id.clone(), s1.id.clone(), s2.id.clone()],
+        )
+        .await
+        .unwrap();
+        let exp = vec![(s3.id.clone(), 0), (s1.id.clone(), 1), (s2.id.clone(), 2)];
+        assert_eq!(pos_of(&re.stops), exp);
+
+        for bad in [
+            vec![s3.id.clone(), s1.id.clone()],
+            vec![s3.id.clone(), s3.id.clone(), s2.id.clone()],
+            vec![s3.id.clone(), s1.id.clone(), "x".into()],
+        ] {
+            assert!(val(reord(p, &days[0], bad).await));
+        }
+        assert!(nf(reord(p, "no", vec![]).await));
+        assert_eq!(pos_of(&list_days(p, &tid).await.unwrap()[0].stops), exp);
+
+        assert!(nf(delete_stop(p, "no").await));
+        delete_stop(p, &s1.id).await.unwrap();
+        assert_eq!(
+            pos_of(&list_days(p, &tid).await.unwrap()[0].stops),
+            vec![(s3.id, 0), (s2.id, 1)]
+        );
+        assert!(place_service::get_place(p, &p1).await.is_ok());
+        db.close().await;
+    }
+}

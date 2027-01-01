@@ -1,5 +1,6 @@
 use chrono::{SecondsFormat, Utc};
 
+pub mod day_service;
 pub mod geocoder;
 pub mod place_service;
 pub mod trip_service;
