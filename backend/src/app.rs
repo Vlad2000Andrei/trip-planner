@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use axum::routing::{any, get, patch};
+use axum::routing::{any, get, patch, post, put};
 use axum::{Json, Router};
 use sqlx::SqlitePool;
 use tower_http::compression::CompressionLayer;
@@ -11,6 +11,10 @@ use utoipa_swagger_ui::{Config as SwaggerConfig, SwaggerUi};
 
 use crate::config::AppConfig;
 use crate::error::{AppError, ErrorBody, ErrorResponse};
+use crate::models::day::{
+    AddDayStopRequest, DayStop, DayStopPlace, DayWithStops, ReorderStopsRequest, TravelMode,
+    UpdateDayRequest, UpdateDayStopRequest,
+};
 use crate::models::geo::GeoResult;
 use crate::models::place::{
     CreatePlaceRequest, Place, PlaceCategory, PlacePriority, PlaceStatus, ScheduledDayRef,
@@ -20,7 +24,7 @@ use crate::models::trip::{
     ConflictingDay, CreateTripRequest, TripStatus, TripSummary, UpdateTripRequest,
 };
 use crate::routes::health::{self, HealthResponse};
-use crate::routes::{geo, places, trips};
+use crate::routes::{days, geo, places, trips};
 use crate::services::geocoder::{CachedGeocoder, Geocoder, PhotonGeocoder};
 
 #[derive(Clone)]
@@ -64,6 +68,12 @@ impl AppState {
         crate::routes::places::create_place,
         crate::routes::places::update_place,
         crate::routes::places::delete_place,
+        crate::routes::days::list_days,
+        crate::routes::days::update_day,
+        crate::routes::days::add_stop,
+        crate::routes::days::update_stop,
+        crate::routes::days::delete_stop,
+        crate::routes::days::reorder_stops,
         crate::routes::geo::search_places
     ),
     components(schemas(
@@ -82,6 +92,14 @@ impl AppState {
         ScheduledDayRef,
         CreatePlaceRequest,
         UpdatePlaceRequest,
+        TravelMode,
+        DayStopPlace,
+        DayStop,
+        DayWithStops,
+        UpdateDayRequest,
+        AddDayStopRequest,
+        UpdateDayStopRequest,
+        ReorderStopsRequest,
         GeoResult
     ))
 )]
@@ -114,6 +132,14 @@ pub fn build_router(state: AppState) -> Router {
             "/places/{id}",
             patch(places::update_place).delete(places::delete_place),
         )
+        .route("/trips/{id}/days", get(days::list_days))
+        .route("/days/{id}", patch(days::update_day))
+        .route("/days/{id}/stops", post(days::add_stop))
+        .route(
+            "/stops/{id}",
+            patch(days::update_stop).delete(days::delete_stop),
+        )
+        .route("/days/{id}/stops/reorder", put(days::reorder_stops))
         .route("/geo/search", get(geo::search_places));
     let api_router = Router::new()
         .route("/", any(api_not_found))
