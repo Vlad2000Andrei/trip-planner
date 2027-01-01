@@ -1,0 +1,138 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::error::AppError;
+
+pub(crate) fn validate_wgs84(lat: f64, lng: f64) -> Result<(), AppError> {
+    if lat.is_finite()
+        && lng.is_finite()
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lng)
+    {
+        Ok(())
+    } else {
+        Err(AppError::validation("coordinates must be valid WGS-84"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct RoutePoint {
+    pub lat: f64,
+    pub lng: f64,
+}
+
+impl RoutePoint {
+    pub fn new(lat: f64, lng: f64) -> Result<Self, AppError> {
+        let pt = Self { lat, lng };
+        pt.validate()?;
+        Ok(pt)
+    }
+
+    pub fn validate(&self) -> Result<(), AppError> {
+        validate_wgs84(self.lat, self.lng)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct GeoJsonLineString {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[schema(value_type = Vec<Vec<f64>>)]
+    pub coordinates: Vec<[f64; 2]>,
+}
+
+impl GeoJsonLineString {
+    pub fn new(coordinates: Vec<[f64; 2]>) -> Self {
+        Self {
+            kind: "LineString".to_owned(),
+            coordinates,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), AppError> {
+        if self.kind != "LineString" || self.coordinates.len() < 2 {
+            return Err(AppError::validation(
+                "geometry must be a LineString with at least 2 points",
+            ));
+        }
+        for &[lng, lat] in &self.coordinates {
+            validate_wgs84(lat, lng)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
+pub struct RoutedLeg {
+    pub provider: String,
+    pub distance_m: i64,
+    pub duration_s: i64,
+    pub geometry: GeoJsonLineString,
+    pub is_estimate: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use utoipa::PartialSchema;
+
+    use super::*;
+
+    #[test]
+    fn unit_route_point_and_linestring_validation() {
+        assert!(RoutePoint::new(35.65949, 139.70051).is_ok());
+        assert!(RoutePoint::new(-90.0, 180.0).is_ok());
+        for (lat, lng) in [
+            (90.1, 0.0),
+            (-90.1, 0.0),
+            (0.0, 180.1),
+            (0.0, -180.1),
+            (f64::NAN, 139.7),
+            (35.6, f64::INFINITY),
+        ] {
+            assert!(matches!(
+                RoutePoint::new(lat, lng),
+                Err(AppError::Validation(_))
+            ));
+        }
+
+        let line = GeoJsonLineString::new(vec![[139.70, 35.65], [139.76, 35.68]]);
+        assert!(line.validate().is_ok());
+        let mk = |k: &str, coordinates| GeoJsonLineString {
+            kind: k.to_owned(),
+            coordinates,
+        };
+        for bad in [
+            mk("Point", vec![[0.0, 0.0], [1.0, 1.0]]),
+            mk("LineString", vec![[0.0, 0.0]]),
+            mk("LineString", vec![]),
+            mk("LineString", vec![[0.0, 0.0], [181.0, 0.0]]),
+            mk("LineString", vec![[0.0, 0.0], [0.0, f64::NAN]]),
+        ] {
+            assert!(bad.validate().is_err(), "expected err for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn unit_routed_leg_serde_and_openapi_schema() {
+        let leg = RoutedLeg {
+            provider: "valhalla".to_owned(),
+            distance_m: 1250,
+            duration_s: 900,
+            geometry: GeoJsonLineString::new(vec![[139.70, 35.65], [139.76, 35.68]]),
+            is_estimate: false,
+        };
+        let val = serde_json::to_value(&leg).unwrap();
+        assert_eq!(val["geometry"]["type"], json!("LineString"));
+        assert_eq!(
+            val["geometry"]["coordinates"],
+            json!([[139.70, 35.65], [139.76, 35.68]])
+        );
+        let decoded: RoutedLeg = serde_json::from_value(val).unwrap();
+        assert_eq!(decoded, leg);
+
+        let _ = RoutePoint::schema();
+        let _ = GeoJsonLineString::schema();
+        let _ = RoutedLeg::schema();
+    }
+}

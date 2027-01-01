@@ -5,6 +5,7 @@ use crate::error::AppError;
 pub mod day;
 pub mod geo;
 pub mod place;
+pub mod route;
 pub mod trip;
 
 macro_rules! db_enum {
