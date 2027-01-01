@@ -4,29 +4,12 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::AppError;
-use crate::models::{deserialize_nullable_option, normalize_optional_text, validate_coord_pair};
+use crate::models::{
+    db_enum, deserialize_nullable_option, normalize_optional_text, validate_coord_pair,
+    validate_positive_duration,
+};
 
 pub const MAX_PLACE_NAME_CHARS: usize = 200;
-
-macro_rules! db_enum {
-    ($vis:vis enum $name:ident $(default $def:ident)? { $($var:ident => $str:literal),+ $(,)? }, $col:literal) => {
-        #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
-        #[serde(rename_all = "snake_case")]
-        $vis enum $name { $($var),+ }
-        $(impl Default for $name { fn default() -> Self { Self::$def } })?
-        impl $name {
-            pub fn as_str(self) -> &'static str {
-                match self { $(Self::$var => $str),+ }
-            }
-            pub fn from_db_str(raw: &str) -> Result<Self, AppError> {
-                match raw {
-                    $($str => Ok(Self::$var),)+
-                    _ => Err(AppError::internal(format!(concat!("corrupt ", $col, " {:?}"), raw))),
-                }
-            }
-        }
-    };
-}
 
 db_enum!(pub enum PlaceCategory { Food => "food", Coffee => "coffee", Drinks => "drinks", Activity => "activity", Other => "other" }, "places.category");
 db_enum!(pub enum PlacePriority default Idea { MustDo => "must_do", Idea => "idea", Backup => "backup" }, "places.priority");
@@ -165,13 +148,7 @@ pub fn validate_place_url(raw: Option<String>) -> Result<Option<String>, AppErro
 }
 
 pub fn validate_duration_min(raw: Option<i64>) -> Result<Option<i64>, AppError> {
-    match raw {
-        None => Ok(None),
-        Some(m) if m > 0 => Ok(Some(m)),
-        Some(_) => Err(AppError::validation(
-            "estimated_duration_min must be greater than 0",
-        )),
-    }
+    validate_positive_duration(raw, "estimated_duration_min")
 }
 
 /// Trims tags, drops empty strings, and deduplicates case-insensitively while preserving order.
