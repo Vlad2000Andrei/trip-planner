@@ -22,14 +22,14 @@ No database or backend API changes required (reuses `/api/v1/trips/:id/*` endpoi
 
 ### Frontend Components & State
 - Pure helpers:
-  - `utils/mapsLinks.ts`: `getGoogleMapsPlaceUrl(place)`, `getAppleMapsPlaceUrl(place)`, `getDirectionsUrl(from, to, mode)` (`walk`→`walking`, `bike`→`bicycling`, `drive`→`driving`, `transit`→`transit`), safely URI-encoding labels & Unicode text.
-  - `utils/date.ts`: `getLocalIsoDate(date = new Date())`, `selectDefaultDayIndex(days, todayIso)` (returns matching index or `0`).
+  - `utils/mapsLinks.ts`: `buildGoogleMapsUrl(target, mode?, origin?)`, `buildAppleMapsUrl(target, mode?, origin?)`, and `buildMapsLinks(target, mode?, origin?)` (`walk`→`walking`/`w`, `bike`→`bicycling`/`c`, `drive`→`driving`/`d`, `transit`→`transit`/`r`), safely URI-encoding labels & Unicode text.
+  - `utils/date.ts`: `getLocalTodayIso(now = new Date())`, `resolveTodayOrFirstDay(days, todayIso)` (returns matching day or Day 1).
 - Hooks:
   - `hooks/useMediaQuery.ts`: Tracks `(max-width: 767px)` cleanly with matchMedia listener cleanup.
   - `hooks/useGeolocation.ts`: Manual trigger `requestLocation()` wrapping `navigator.geolocation.getCurrentPosition` (never fires on mount), exposing `{ coords, status: 'idle' | 'loading' | 'ready' | 'error', errorMessage }`.
-- Components (`< 768px` inside `TripWorkspace`):
-  - `components/mobile/MobileNav.tsx`: Fixed 4-tab bottom navigation (`Today`, `Map`, `Shortlists`, `Bookings`) with `>= 44px` touch targets and `pb-[env(safe-area-inset-bottom)]`.
-  - `components/mobile/MobileTodayView.tsx`: Compact day selector strip defaulting to today's trip date, hotel card (copy + Open in Maps), transport cards, ordered stop timeline with leg connectors & navigation links.
+- Components (`< 768px` inside `TripWorkspace`, stored flat under `frontend/src/components/` matching existing components):
+  - `components/MobileNav.tsx`: Fixed 4-tab bottom navigation (`Today`, `Map`, `Shortlists`, `Bookings`) with `>= 44px` touch targets and `pb-[env(safe-area-inset-bottom)]`.
+  - `components/MobileTodayView.tsx`: Compact day selector strip defaulting to today's trip date, hotel card (copy + Open in Maps), transport cards, ordered stop timeline with leg connectors & navigation links.
   - `components/mobile/MobileMapView.tsx`: Full-screen `TripMap` + floating `Near Me` GPS button + category filter pills (`Food`, `Coffee`, `Drinks`, `Things to Do`) + live blue-dot user location marker + graceful error banner.
   - `components/mobile/MobileBookingsView.tsx`: Scannable cards for all Accommodations and Transports with prominent `CopyButton` booking codes and `Open in Maps` buttons.
   - Reuses existing `ShortlistPanel` with an added optional `userCoords` prop enabling live distance badges (`420 m`, `1.4 km`) and `Sort by Distance` toggle.
@@ -54,7 +54,7 @@ No database or backend API changes required (reuses `/api/v1/trips/:id/*` endpoi
 ## TDD Test Plan (Write First)
 
 ### Unit Tests
-- Frontend: `utils/mapsLinks.test.ts` (Google/Apple URLs, Unicode names, all 4 modes), `utils/date.test.ts` (`selectDefaultDayIndex` inside range, before range, after range, empty days), `hooks/useGeolocation.test.ts` (does not auto-prompt on mount, success, permission denied, unsupported browser), `hooks/useMediaQuery.test.ts`.
+- Frontend: `utils/mapsLinks.test.ts` (Google/Apple URLs, Unicode names, all 4 modes), `utils/date.test.ts` (`resolveTodayOrFirstDay` inside range, before range, after range, empty days), `hooks/useGeolocation.test.ts` (does not auto-prompt on mount, success, permission denied, unsupported browser), `hooks/useMediaQuery.test.ts`.
 
 ### Component Tests
 - Frontend (RTL + mocked MapLibre & mocked geolocation): `MobileNav.test.tsx`, `MobileTodayView.test.tsx` (defaults to matching date, copy & Maps links, draft empty state), `MobileMapView.test.tsx` (`Near Me` button triggers GPS, category pills filter pins, denied GPS banner), `MobileBookingsView.test.tsx` (copy confirmation codes), `ShortlistPanel.test.tsx` (distance badge + sort by distance when `userCoords` present).

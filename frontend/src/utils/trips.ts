@@ -1,4 +1,7 @@
 import type { TripStatus, TripSummary } from "../api/trips";
+import { getLocalTodayIso } from "./date";
+
+export { getLocalTodayIso };
 
 export interface GroupedTrips {
   upcoming: TripSummary[];
@@ -8,13 +11,6 @@ export interface GroupedTrips {
 
 const MONTH_DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const FULL_DATE_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-
-export function getLocalTodayIso(now: Date = new Date()): string {
-  const y = String(now.getFullYear());
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 export function classifyTripStatus(
   trip: Pick<TripSummary, "start_date" | "end_date" | "status">,

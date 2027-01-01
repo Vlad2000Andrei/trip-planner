@@ -46,4 +46,13 @@ describe("CopyButton", () => {
     act(() => { vi.advanceTimersByTime(3000); });
     expect(errSpy).not.toHaveBeenCalled();
   });
+
+  it("applies break-all wrapping classes for long confirmation codes", () => {
+    const longRef = "CONFIRMATION-REF-1234567890-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    render(<CopyButton text={longRef} label={longRef} />);
+    const btn = screen.getByRole("button", { name: longRef });
+    expect(btn.className).toContain("max-w-full");
+    expect(btn.querySelector("span")?.className).toContain("break-all");
+    expect(btn.querySelector("svg")?.getAttribute("class")).toContain("shrink-0");
+  });
 });

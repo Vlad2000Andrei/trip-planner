@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as maplibregl from "maplibre-gl";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
@@ -208,5 +208,63 @@ describe("TripWorkspace", () => {
 
     unmount();
     expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+
+  it("switches cleanly between desktop split-screen and <768px mobile 4-tab companion shell", async () => {
+    const user = userEvent.setup();
+    let isMobile = true;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      get matches() { return isMobile; },
+      media: query, onchange: null,
+      addEventListener: (_: string, cb: (e: MediaQueryListEvent) => void) => listeners.add(cb),
+      removeEventListener: (_: string, cb: (e: MediaQueryListEvent) => void) => listeners.delete(cb),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    let daysCalls = 0;
+    fetchMock.mockImplementation((input) => {
+      const url = urlOf(input);
+      if (url === "/api/v1/trips/missing") return Promise.resolve(json({ error: { code: "NOT_FOUND", message: "Missing" } }, 404));
+      if (url === "/api/v1/trips/trip-kyoto") return Promise.resolve(json(kyotoTrip));
+      if (url === "/api/v1/trips/trip-kyoto/places") return Promise.resolve(json(samplePlaces));
+      if (url === "/api/v1/trips/trip-kyoto/days") {
+        daysCalls += 1;
+        if (daysCalls === 1) return Promise.resolve(json({ error: { code: "INTERNAL", message: "Days unavailable" } }, 500));
+        return Promise.resolve(json([{
+          id: "d-1", trip_id: "trip-kyoto", date: "2099-10-12", day_number: 1, title: "Day One",
+          default_travel_mode: "walk", notes: null, stops: [], staying_accommodations: [],
+          check_out_accommodations: [], transports: [], created_at: "2026-05-01T00:00:00Z", updated_at: "2026-05-01T00:00:00Z",
+        }]));
+      }
+      return Promise.resolve(json([]));
+    });
+
+    const missing = renderWorkspace("/trips/missing");
+    expect(await screen.findByRole("heading", { name: /trip not found/i })).toBeInTheDocument();
+    missing.unmount();
+
+    renderWorkspace();
+    expect(await screen.findByRole("navigation", { name: /mobile navigation/i })).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: /workspace sections/i })).not.toBeInTheDocument();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/days unavailable/i);
+    await user.click(within(alert).getByRole("button", { name: /retry/i }));
+    expect(await screen.findByText(/no stops scheduled for day 1 yet/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Shortlists" }));
+    expect(await screen.findByText("Weekenders Coffee")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /focus weekenders coffee/i }));
+    expect(screen.getByRole("group", { name: /map filter/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Bookings" }));
+    expect(screen.getByRole("heading", { name: /bookings/i })).toBeInTheDocument();
+
+    await act(async () => {
+      isMobile = false;
+      for (const cb of listeners) cb({ matches: false } as MediaQueryListEvent);
+    });
+    expect(screen.queryByRole("navigation", { name: /mobile navigation/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: /workspace sections/i })).toBeInTheDocument();
   });
 });
