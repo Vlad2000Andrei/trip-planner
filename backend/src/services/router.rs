@@ -244,13 +244,15 @@ pub fn parse_valhalla_route_response(body: &[u8]) -> Result<RoutedLeg, AppError>
         let _ = finite_non_neg_i64(leg.summary.time, 1.0)?;
         total_km += leg.summary.length;
         total_s += leg.summary.time;
-        for pt in decode_polyline6(&leg.shape)? {
-            if !coords
+        let mut pts = decode_polyline6(&leg.shape)?.into_iter();
+        if let Some(first) = pts.next() {
+            let dup_seam = coords
                 .last()
-                .is_some_and(|p| (p[0] - pt[0]).abs() < 1e-9 && (p[1] - pt[1]).abs() < 1e-9)
-            {
-                coords.push(pt);
+                .is_some_and(|p| (p[0] - first[0]).abs() < 1e-9 && (p[1] - first[1]).abs() < 1e-9);
+            if !dup_seam {
+                coords.push(first);
             }
+            coords.extend(pts);
         }
     }
     build_routed_leg(
@@ -515,6 +517,11 @@ mod tests {
         let v = parse_valhalla_route_response(v_body.to_string().as_bytes()).unwrap();
         assert_leg(&v, "valhalla", 2000, 1201, false);
         assert_eq!(v.geometry.coordinates.len(), 3);
+
+        let v_zero = json!({"trip": {"legs": [{"summary": {"length": 0.0, "time": 0.0}, "shape": "cmn_cA{psmiG??"}]}});
+        let vz = parse_valhalla_route_response(v_zero.to_string().as_bytes()).unwrap();
+        assert_leg(&vz, "valhalla", 0, 0, false);
+        assert_eq!(vz.geometry.coordinates.len(), 2);
 
         let v_bad = |len: f64, s: &str| {
             json!({"trip":{"legs":[{"summary":{"length":len,"time":10.0},"shape":s}]}}).to_string()
